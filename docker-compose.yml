@@ -1,0 +1,88 @@
+services:
+  mongo:
+    image: mongo:6
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  broker-redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes --maxmemory-policy noeviction
+    ports:
+      - "6379:6379"
+    volumes:
+      - broker_redis_data:/data
+
+  cache-redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory-policy allkeys-lru
+    ports:
+      - "6380:6379"
+
+  node-api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "5000:5000"
+    environment:
+      - MONGO_URI=mongodb://mongo:27017/prostats
+      - REDIS_BROKER_URL=redis://broker-redis:6379/0
+      - REDIS_CACHE_URL=redis://cache-redis:6379/0
+      - PYTHON_API_URL=http://python-api:8000
+      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET}
+    depends_on:
+      - mongo
+      - broker-redis
+      - cache-redis
+
+  python-api:
+    build:
+      context: ./python-api
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - MONGO_URI=mongodb://mongo:27017/prostats
+      - CELERY_BROKER_URL=redis://broker-redis:6379/0
+      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET}
+    depends_on:
+      - mongo
+      - broker-redis
+
+  python-worker:
+    build:
+      context: ./python-worker
+      dockerfile: Dockerfile
+    environment:
+      - MONGO_URI=mongodb://mongo:27017/prostats
+      - CELERY_BROKER_URL=redis://broker-redis:6379/0
+      - CACHE_REDIS_HOST=cache-redis
+      - CACHE_REDIS_PORT=6379
+    depends_on:
+      - mongo
+      - broker-redis
+      - cache-redis
+    deploy:
+      replicas: 2
+
+  frontend:
+    build:
+      context: ./pro-stats-web
+      dockerfile: Dockerfile
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_BASE_URL=http://localhost:5000/api
+    volumes:
+      - ./pro-stats-web:/app
+      - /app/node_modules
+    depends_on:
+      - node-api
+    command: npm run dev -- --host 0.0.0.0
+
+volumes:
+  mongo_data:
+  broker_redis_data:
+  cache_redis_data:

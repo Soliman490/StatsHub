@@ -1,0 +1,29 @@
+# Secrets
+.env
+.env.*
+
+# Visual Studio
+.vs/
+**/.vs/
+**/bin/
+**/obj/
+**/packages/
+
+# VS Code
+.vscode/
+
+# Node
+node_modules/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Logs
+*.log
+
+# Build / test output
+coverage/
+dist/

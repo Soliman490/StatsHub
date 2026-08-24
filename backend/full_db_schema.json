@@ -1,0 +1,510 @@
+{
+  "Competition": {
+    "name": {
+      "type": "String",
+      "ref": null
+    },
+    "countryId": {
+      "type": "ObjectId",
+      "ref": "Country"
+    },
+    "type": {
+      "type": "String",
+      "ref": null
+    },
+    "isActive": {
+      "type": "Boolean",
+      "ref": null
+    },
+    "_id": {
+      "type": "ObjectId",
+      "ref": null
+    },
+    "createdAt": {
+      "type": "Date",
+      "ref": null
+    },
+    "updatedAt": {
+      "type": "Date",
+      "ref": null
+    }
+  },
+  "Country": {
+    "name": {
+      "type": "String",
+      "ref": null
+    },
+    "code": {
+      "type": "String",
+      "ref": null
+    },
+    "_id": {
+      "type": "ObjectId",
+      "ref": null
+    },
+    "createdAt": {
+      "type": "Date",
+      "ref": null
+    },
+    "updatedAt": {
+      "type": "Date",
+      "ref": null
+    }
+  },
+  "Event": {
+    "matchId": {
+      "type": "ObjectId",
+      "ref": "Match"
+    },
+    "teamId": {
+      "type": "ObjectId",
+      "ref": "Team"
+    },
+    "playerId": {
+      "type": "ObjectId",
+      "ref": "Player"
+    },
+    "eventType": {
+      "type": "String",
+      "ref": null
+    },
+    "success": {
+      "type": "Boolean",
+      "ref": null
+    },
+    "half": {
+      "type": "Number",
+      "ref": null
+    },
+    "minute": {
+      "type": "Number",
+      "ref": null
+    },
+    "second": {
+      "type": "Number",
+      "ref": null
+    },
+    "videoTime": {
+      "type": "Number",
+      "ref": null
+    },
+    "sequence": {
+      "type": "Number",
+      "ref": null
+    },
+    "location.x": {
+      "type": "Number",
+      "ref": null
+    },
+    "location.y": {
+      "type": "Number",
+      "ref": null
+    },
+    "normalizedLocation.x": {
+      "type": "Number",
+      "ref": null
+    },
+    "normalizedLocation.y": {
+      "type": "Number",
+      "ref": null
+    },
+    "chainId": {
+      "type": "Number",
+      "ref": null
+    },
+    "chainIndex": {
+      "type": "Number",
+      "ref": null
+    },
+    "relatedEventId": {
+      "type": "ObjectId",
+      "ref": "Event"
+    },
+    "attributes": {
+      "type": "Mixed",
+      "ref": null
+    },
+    "_id": {
+      "type": "ObjectId",
+      "ref": null
+    },
+    "createdAt": {
+      "type": "Date",
+      "ref": null
+    },
+    "updatedAt": {
+      "type": "Date",
+      "ref": null
+    }
+  },
+  "Manager": {
+    "name": {
+      "type": "String",
+      "ref": null
+    },
+    "nationalityId": {
+      "type": "ObjectId",
+      "ref": "Country"
+    },
+    "currentTeamId": {
+      "type": "ObjectId",
+      "ref": "Team"
+    },
+    "winRate": {
+      "type": "Number",
+      "ref": null
+    },
+    "isActive": {
+      "type": "Boolean",
+      "ref": null
+    },
+    "_id": {
+      "type": "ObjectId",
+      "ref": null
+    },
+    "createdAt": {
+      "type": "Date",
+      "ref": null
+    },
+    "updatedAt": {
+      "type": "Date",
+      "ref": null
+    }
+  },
+  "Match": {
+    "seasonId": {
+      "type": "ObjectId",
+      "ref": "Season"
+    },
+    "competitionId": {
+      "type": "ObjectId",
+      "ref": "Competition"
+    },
+    "matchday": {
+      "type": "Number",
+      "ref": null
+    },
+    "date": {
+      "type": "Date",
+      "ref": null
+    },
+    "stadiumId": {
+      "type": "ObjectId",
+      "ref": "Stadium"
+    },
+    "homeTeamId": {
+      "type": "ObjectId",
+      "ref": "Team"
+    },
+    "awayTeamId": {
+      "type": "ObjectId",
+      "ref": "Team"
+    },
+    "refereeId": {
+      "type": "ObjectId",
+      "ref": "Referee"
+    },
+    "status": {
+      "type": "String",
+      "ref": null
+    },
+    "score.home": {
+      "type": "Number",
+      "ref": null
+    },
+    "score.away": {
+      "type": "Number",
+      "ref": null
+    },
+    "homeLineup.formation": {
+      "type": "String",
+      "ref": null
+    },
+    "homeLineup.managerId": {
+      "type": "ObjectId",
+      "ref": "Manager"
+    },
+    "awayLineup.formation": {
+      "type": "String",
+      "ref": null
+    },
+    "awayLineup.managerId": {
+      "type": "ObjectId",
+      "ref": "Manager"
+    },
+    "taggedBy": {
+      "type": "ObjectId",
+      "ref": "User"
+    },
+    "_id": {
+      "type": "ObjectId",
+      "ref": null
+    },
+    "createdAt": {
+      "type": "Date",
+      "ref": null
+    },
+    "updatedAt": {
+      "type": "Date",
+      "ref": null
+    }
+  },
+  "MatchSquad": {
+    "matchId": {
+      "type": "ObjectId",
+      "ref": "Match"
+    },
+    "teamId": {
+      "type": "ObjectId",
+      "ref": "Team"
+    },
+    "playerId": {
+      "type": "ObjectId",
+      "ref": "Player"
+    },
+    "shirtNumber": {
+      "type": "Number",
+      "ref": null
+    },
+    "position": {
+      "type": "String",
+      "ref": null
+    },
+    "isStarting": {
+      "type": "Boolean",
+      "ref": null
+    },
+    "minuteIn": {
+      "type": "Number",
+      "ref": null
+    },
+    "minuteOut": {
+      "type": "Number",
+      "ref": null
+    },
+    "_id": {
+      "type": "ObjectId",
+      "ref": null
+    },
+    "createdAt": {
+      "type": "Date",
+      "ref": null
+    },
+    "updatedAt": {
+      "type": "Date",
+      "ref": null
+    }
+  },
+  "Player": {
+    "name": {
+      "type": "String",
+      "ref": null
+    },
+    "birthDate": {
+      "type": "Date",
+      "ref": null
+    },
+    "nationalityId": {
+      "type": "ObjectId",
+      "ref": "Country"
+    },
+    "preferredFoot": {
+      "type": "String",
+      "ref": null
+    },
+    "primaryPosition": {
+      "type": "String",
+      "ref": null
+    },
+    "secondaryPositions": {
+      "type": "Array",
+      "ref": null
+    },
+    "height": {
+      "type": "Number",
+      "ref": null
+    },
+    "weight": {
+      "type": "Number",
+      "ref": null
+    },
+    "primaryTeamId": {
+      "type": "ObjectId",
+      "ref": "Team"
+    },
+    "nationalTeamId": {
+      "type": "ObjectId",
+      "ref": "Team"
+    },
+    "imageUrl": {
+      "type": "String",
+      "ref": null
+    },
+    "isActive": {
+      "type": "Boolean",
+      "ref": null
+    },
+    "_id": {
+      "type": "ObjectId",
+      "ref": null
+    },
+    "createdAt": {
+      "type": "Date",
+      "ref": null
+    },
+    "updatedAt": {
+      "type": "Date",
+      "ref": null
+    }
+  },
+  "Referee": {
+    "name": {
+      "type": "String",
+      "ref": null
+    },
+    "nationalityId": {
+      "type": "ObjectId",
+      "ref": "Country"
+    },
+    "isActive": {
+      "type": "Boolean",
+      "ref": null
+    },
+    "_id": {
+      "type": "ObjectId",
+      "ref": null
+    },
+    "createdAt": {
+      "type": "Date",
+      "ref": null
+    },
+    "updatedAt": {
+      "type": "Date",
+      "ref": null
+    }
+  },
+  "Season": {
+    "competitionId": {
+      "type": "ObjectId",
+      "ref": "Competition"
+    },
+    "label": {
+      "type": "String",
+      "ref": null
+    },
+    "startDate": {
+      "type": "Date",
+      "ref": null
+    },
+    "endDate": {
+      "type": "Date",
+      "ref": null
+    },
+    "_id": {
+      "type": "ObjectId",
+      "ref": null
+    },
+    "createdAt": {
+      "type": "Date",
+      "ref": null
+    },
+    "updatedAt": {
+      "type": "Date",
+      "ref": null
+    }
+  },
+  "Stadium": {
+    "name": {
+      "type": "String",
+      "ref": null
+    },
+    "city": {
+      "type": "String",
+      "ref": null
+    },
+    "countryId": {
+      "type": "ObjectId",
+      "ref": "Country"
+    },
+    "capacity": {
+      "type": "Number",
+      "ref": null
+    },
+    "_id": {
+      "type": "ObjectId",
+      "ref": null
+    },
+    "createdAt": {
+      "type": "Date",
+      "ref": null
+    },
+    "updatedAt": {
+      "type": "Date",
+      "ref": null
+    }
+  },
+  "Team": {
+    "name": {
+      "type": "String",
+      "ref": null
+    },
+    "shortName": {
+      "type": "String",
+      "ref": null
+    },
+    "type": {
+      "type": "String",
+      "ref": null
+    },
+    "countryId": {
+      "type": "ObjectId",
+      "ref": "Country"
+    },
+    "logoUrl": {
+      "type": "String",
+      "ref": null
+    },
+    "isActive": {
+      "type": "Boolean",
+      "ref": null
+    },
+    "_id": {
+      "type": "ObjectId",
+      "ref": null
+    },
+    "createdAt": {
+      "type": "Date",
+      "ref": null
+    },
+    "updatedAt": {
+      "type": "Date",
+      "ref": null
+    }
+  },
+  "User": {
+    "name": {
+      "type": "String",
+      "ref": null
+    },
+    "email": {
+      "type": "String",
+      "ref": null
+    },
+    "role": {
+      "type": "String",
+      "ref": null
+    },
+    "_id": {
+      "type": "ObjectId",
+      "ref": null
+    },
+    "createdAt": {
+      "type": "Date",
+      "ref": null
+    },
+    "updatedAt": {
+      "type": "Date",
+      "ref": null
+    }
+  }
+}

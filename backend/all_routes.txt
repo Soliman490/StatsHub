@@ -1,0 +1,1514 @@
+const express = require('express');
+const router = express.Router();
+const Competition = require('../models/Competition');
+
+router.post('/', async (req, res) => {
+  try {
+    const competition = new Competition(req.body);
+    await competition.save();
+    const populated = await Competition.findById(competition._id).populate('countryId');
+    res.status(201).json(populated);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.get('/', async (req, res) => {
+  try {
+    const competitions = await Competition.find().populate('countryId');
+    res.json(competitions);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// NEW: GET /api/competitions/:id
+router.get('/:id', async (req, res) => {
+  try {
+    const competition = await Competition.findById(req.params.id).populate('countryId');
+
+    if (!competition) {
+      return res.status(404).json({ message: 'Competition not found' });
+    }
+
+    res.json(competition);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.put('/:id', async (req, res) => {
+  try {
+    const updated = await Competition.findByIdAndUpdate(
+      req.params.id,
+      { $set: req.body },
+      { new: true, runValidators: true }
+    ).populate('countryId');
+
+    if (!updated) {
+      return res.status(404).json({ message: 'Competition not found' });
+    }
+
+    res.json(updated);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.delete('/:id', async (req, res) => {
+  try {
+    const deleted = await Competition.findByIdAndDelete(req.params.id);
+
+    if (!deleted) {
+      return res.status(404).json({ message: 'Competition not found' });
+    }
+
+    res.json({ message: 'Competition deleted successfully' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+module.exports = router;
+const express = require('express');
+const router = express.Router();
+const Country = require('../models/Country');
+
+router.get('/', async (req, res) => {
+  try {
+    const countries = await Country.find().sort({ name: 1 });
+    res.json(countries);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+module.exports = router;
+const express = require('express');
+const router = express.Router();
+const Match = require('../models/Match');
+const Competition = require('../models/Competition');
+const MatchSquad = require('../models/MatchSquad');
+
+router.get('/stats', async (req, res) => {
+  try {
+    const [totalMatches, activeTournaments, analyzedPlayerIds, recentMatches] = await Promise.all([
+      Match.countDocuments(),
+      Competition.countDocuments({ isActive: { $ne: false } }),
+      MatchSquad.distinct('playerId'),
+      Match.find({ status: 'completed' })
+        .sort({ date: -1 })
+        .limit(5)
+        .populate('homeTeamId')
+        .populate('awayTeamId'),
+    ]);
+
+    res.json({
+      totalMatches,
+      activeTournaments,
+      analyzedPlayers: analyzedPlayerIds.length,
+      recentMatches,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+module.exports = router;
+const express = require('express');
+const router = express.Router();
+const Event = require('../models/Event');
+const Match = require('../models/Match');
+
+// POST /api/events — تسجيل حدث واحد
+router.post('/', async (req, res) => {
+  try {
+    const event = new Event(req.body);
+    await event.save();
+    res.status(201).json(event);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// POST /api/events/batch — تسجيل مجموعة أحداث دفعة واحدة
+router.post('/batch', async (req, res) => {
+  try {
+    const events = await Event.insertMany(req.body, { ordered: false });
+    res.status(201).json(events);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// POST /api/events/batch-verify — التحقق من اكتمال الباتش (FIX #5: per-half)
+router.post('/batch-verify', async (req, res) => {
+  try {
+    const { matchId, half, expectedCount, expectedSequences } = req.body;
+
+    if (!matchId || !half || expectedCount === undefined) {
+      return res.status(400).json({ message: 'matchId, half, and expectedCount are required' });
+    }
+
+    const actualCount = await Event.countDocuments({ matchId, half });
+
+    if (actualCount !== expectedCount) {
+      await Match.updateOne(
+        { _id: matchId },
+        { $set: { processingStatus: 'partial', 'halfBatches.$[elem].status': 'pending' } },
+        { arrayFilters: [{ 'elem.half': half }] }
+      );
+      return res.status(409).json({
+        status: 'count_mismatch',
+        half,
+        expected: expectedCount,
+        actual: actualCount
+      });
+    }
+
+    const actualSequences = await Event.distinct('sequence', { matchId, half });
+    const expectedSet = new Set(expectedSequences);
+    const actualSet = new Set(actualSequences);
+
+    const missing = [...expectedSet].filter((s) => !actualSet.has(s));
+    const unexpected = [...actualSet].filter((s) => !expectedSet.has(s));
+
+    if (missing.length > 0 || unexpected.length > 0) {
+      await Match.updateOne(
+        { _id: matchId },
+        { $set: { processingStatus: 'partial', 'halfBatches.$[elem].status': 'pending' } },
+        { arrayFilters: [{ 'elem.half': half }] }
+      );
+      return res.status(409).json({
+        status: 'sequence_mismatch',
+        half,
+        missingSequences: missing,
+        unexpectedSequences: unexpected
+      });
+    }
+
+    // This half verified — update only its entry
+    await Match.updateOne(
+      { _id: matchId },
+      {
+        $set: {
+          'halfBatches.$[elem].status': 'verified',
+          'halfBatches.$[elem].eventsCount': actualCount,
+          'halfBatches.$[elem].verifiedAt': new Date()
+        }
+      },
+      { arrayFilters: [{ 'elem.half': half }] }
+    );
+
+    // Only flip match to 'pending' once BOTH halves are verified
+    const match = await Match.findById(matchId).lean();
+    const allVerified = match.halfBatches.every((hb) => hb.status === 'verified');
+
+    if (allVerified) {
+      await Match.updateOne({ _id: matchId }, { $set: { processingStatus: 'pending' } });
+    }
+
+    res.json({ status: 'verified', half, count: actualCount, matchReady: allVerified });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// GET /api/events/match/:matchId — عرض كل أحداث ماتش معين مرتبة بالتسلسل
+router.get('/match/:matchId', async (req, res) => {
+  try {
+    const events = await Event.find({ matchId: req.params.matchId })
+      .sort({ sequence: 1 })
+      .populate('playerId')
+      .populate('teamId');
+    res.json(events);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// GET /api/events/match/:matchId/stats — Direct stats aggregation from raw events
+router.get('/match/:matchId/stats', async (req, res) => {
+  try {
+    const { matchId } = req.params;
+
+    const match = await Match.findById(matchId).lean();
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found' });
+    }
+
+    const events = await Event.find({ matchId })
+      .populate('teamId', '_id name')
+      .lean();
+
+    const homeTeamId = match.homeTeamId?.toString();
+    const awayTeamId = match.awayTeamId?.toString();
+
+    const createEmptyStats = () => ({
+      fouls: 0,
+      corners: 0,
+      offsides: 0,
+      yellowCards: 0,
+      redCards: 0,
+    });
+
+    const stats = {
+      [homeTeamId]: createEmptyStats(),
+      [awayTeamId]: createEmptyStats(),
+    };
+
+    events.forEach((event) => {
+      const teamId =
+        typeof event.teamId === 'object'
+          ? event.teamId?._id?.toString()
+          : event.teamId?.toString();
+      if (!teamId || !stats[teamId]) return;
+
+      switch (event.eventType) {
+        case 'foul':
+          stats[teamId].fouls += 1;
+          break;
+        case 'corner':
+          stats[teamId].corners += 1;
+          break;
+        case 'offside':
+          stats[teamId].offsides += 1;
+          break;
+        case 'yellow_card':
+          stats[teamId].yellowCards += 1;
+          break;
+        case 'red_card':
+          stats[teamId].redCards += 1;
+          break;
+        default:
+          break;
+      }
+    });
+
+    res.json({
+      homeTeam: stats[homeTeamId] || createEmptyStats(),
+      awayTeam: stats[awayTeamId] || createEmptyStats(),
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// PATCH /:eventId — تعديل حدث + تفعيل reprocessing (FIX #6: cache invalidation)
+router.patch('/:eventId', async (req, res) => {
+  try {
+    const event = await Event.findByIdAndUpdate(req.params.eventId, req.body, { new: true });
+    if (!event) {
+      return res.status(404).json({ message: 'Event not found' });
+    }
+
+    // Trigger reprocessing
+    const match = await Match.findOneAndUpdate(
+      { _id: event.matchId },
+      {
+        $set: {
+          processingStatus: 'pending',
+          lastEventUpdate: new Date()
+        },
+        $inc: { dataVersion: 1 }
+      },
+      { returnDocument: 'after' }
+    );
+
+    // Invalidate cache immediately
+    if (match) {
+      const cacheRedis = req.app.locals.cacheRedis;
+      if (cacheRedis) {
+        const pipeline = cacheRedis.pipeline();
+        pipeline.del(`match:stats:${event.matchId}`);
+
+        const playerIds = await Event.distinct('playerId', { matchId: event.matchId });
+        for (const pid of playerIds) {
+          if (pid) pipeline.del(`player:stats:${pid}`);
+        }
+        await pipeline.exec();
+      }
+    }
+
+    res.json(event);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+module.exports = router;
+const express = require('express');
+const router = express.Router();
+const Manager = require('../models/Manager');
+const Match = require('../models/Match');
+
+async function calculateWinRate(managerId) {
+  const matches = await Match.find({
+    status: 'completed',
+    $or: [
+      { 'homeLineup.managerId': managerId },
+      { 'awayLineup.managerId': managerId },
+    ],
+  }).lean();
+
+  if (matches.length === 0) return 0;
+
+  let wins = 0;
+  matches.forEach((match) => {
+    const isHome = match.homeLineup?.managerId?.toString() === managerId.toString();
+    const isAway = match.awayLineup?.managerId?.toString() === managerId.toString();
+
+    if (isHome && match.score.home > match.score.away) wins++;
+    if (isAway && match.score.away > match.score.home) wins++;
+  });
+
+  return Math.round((wins / matches.length) * 100);
+}
+
+async function getManagerStats(managerId) {
+  const matches = await Match.find({
+    status: 'completed',
+    $or: [
+      { 'homeLineup.managerId': managerId },
+      { 'awayLineup.managerId': managerId },
+    ],
+  }).lean();
+
+  const total = matches.length;
+  if (total === 0) {
+    return { totalMatches: 0, wins: 0, draws: 0, losses: 0, winRate: 0 };
+  }
+
+  let wins = 0;
+  let draws = 0;
+  let losses = 0;
+
+  matches.forEach((match) => {
+    const isHome = match.homeLineup?.managerId?.toString() === managerId.toString();
+    const isAway = match.awayLineup?.managerId?.toString() === managerId.toString();
+    const homeScore = match.score?.home ?? 0;
+    const awayScore = match.score?.away ?? 0;
+
+    if (isHome) {
+      if (homeScore > awayScore) wins++;
+      else if (homeScore === awayScore) draws++;
+      else losses++;
+    } else if (isAway) {
+      if (awayScore > homeScore) wins++;
+      else if (awayScore === homeScore) draws++;
+      else losses++;
+    }
+  });
+
+  const winRate = Math.round((wins / total) * 100);
+  return { totalMatches: total, wins, draws, losses, winRate };
+}
+
+router.post('/', async (req, res) => {
+  try {
+    const manager = new Manager(req.body);
+    await manager.save();
+    const populated = await Manager.findById(manager._id)
+      .populate('currentTeamId')
+      .populate('nationalityId');
+    res.status(201).json(populated);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.get('/', async (req, res) => {
+  try {
+    const { teamId } = req.query;
+    const filter = teamId ? { currentTeamId: teamId } : {};
+
+    const managers = await Manager.find(filter)
+      .populate('currentTeamId')
+      .populate('nationalityId');
+
+    const managersWithWinRate = await Promise.all(
+      managers.map(async (manager) => {
+        const winRate = await calculateWinRate(manager._id);
+        return { ...manager.toObject(), winRate };
+      })
+    );
+
+    res.json(managersWithWinRate);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// GET /api/managers/:id - عرض مدير واحد بالتفصيل مع الإحصائيات
+router.get('/:id', async (req, res) => {
+  try {
+    const manager = await Manager.findById(req.params.id)
+      .populate('currentTeamId')
+      .populate('nationalityId');
+
+    if (!manager) {
+      return res.status(404).json({ message: 'Manager not found' });
+    }
+
+    const stats = await getManagerStats(manager._id);
+    res.json({ ...manager.toObject(), ...stats });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// GET /api/managers/:id/matches - عرض كل الماتشات اللي دربها المدير
+router.get('/:id/matches', async (req, res) => {
+  try {
+    const manager = await Manager.findById(req.params.id);
+    if (!manager) {
+      return res.status(404).json({ message: 'Manager not found' });
+    }
+
+    const matches = await Match.find({
+      $or: [
+        { 'homeLineup.managerId': req.params.id },
+        { 'awayLineup.managerId': req.params.id },
+      ],
+    })
+      .populate('homeTeamId')
+      .populate('awayTeamId')
+      .populate('stadiumId')
+      .populate('refereeId')
+      .populate('seasonId')
+      .sort({ date: -1 });
+
+    res.json(matches);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.put('/:id', async (req, res) => {
+  try {
+    const updated = await Manager.findByIdAndUpdate(
+      req.params.id,
+      { $set: req.body },
+      { new: true, runValidators: true }
+    )
+      .populate('currentTeamId')
+      .populate('nationalityId');
+
+    if (!updated) {
+      return res.status(404).json({ message: 'Manager not found' });
+    }
+
+    const winRate = await calculateWinRate(updated._id);
+    res.json({ ...updated.toObject(), winRate });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.delete('/:id', async (req, res) => {
+  try {
+    const deleted = await Manager.findByIdAndDelete(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ message: 'Manager not found' });
+    }
+    res.json({ message: 'Manager deleted successfully' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+module.exports = router;
+const express = require('express');
+const axios = require('axios');
+const crypto = require('crypto');
+const router = express.Router();
+const Match = require('../models/Match');
+const Manager = require('../models/Manager');
+
+const INTERNAL_SECRET = process.env.INTERNAL_API_SECRET;
+
+// ─── FIX #7: Timestamped HMAC signature ───
+function signRequest(path) {
+  const timestamp = Date.now().toString();
+  const signature = crypto
+    .createHmac('sha256', INTERNAL_SECRET)
+    .update(`${path}:${timestamp}`)
+    .digest('hex');
+  return { timestamp, signature };
+}
+
+// Shared validation helpers
+function validateTeamsDiffer(homeTeamId, awayTeamId) {
+  if (homeTeamId && awayTeamId && homeTeamId.toString() === awayTeamId.toString()) {
+    return 'Home team and away team cannot be the same.';
+  }
+  return null;
+}
+
+function validateManagersDiffer(homeManagerId, awayManagerId) {
+  if (homeManagerId && awayManagerId && homeManagerId.toString() === awayManagerId.toString()) {
+    return 'The same manager cannot manage both teams in a match.';
+  }
+  return null;
+}
+
+function validateCompletedDate(status, date) {
+  if (status === 'completed' && new Date(date) > new Date()) {
+    return 'A completed match cannot have a future date.';
+  }
+  return null;
+}
+
+function normalizeScore(status, score) {
+  if (status !== 'completed') {
+    return { home: 0, away: 0 };
+  }
+  return {
+    home: score?.home ?? 0,
+    away: score?.away ?? 0,
+  };
+}
+
+async function validateTeamsInSeason(seasonId, homeTeamId, awayTeamId) {
+  if (!seasonId) return null;
+  const Season = require('../models/Season');
+  const season = await Season.findById(seasonId).lean();
+  if (!season) {
+    return 'Selected season does not exist.';
+  }
+
+  const enrolled = (season.teams || []).map((t) => t.toString());
+  const missing = [];
+
+  if (homeTeamId && !enrolled.includes(homeTeamId.toString())) {
+    missing.push('home team');
+  }
+  if (awayTeamId && !enrolled.includes(awayTeamId.toString())) {
+    missing.push('away team');
+  }
+
+  if (missing.length > 0) {
+    return `The selected ${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not enrolled in this season.`;
+  }
+
+  return null;
+}
+
+// POST /api/matches — Create new match
+router.post('/', async (req, res) => {
+  try {
+    const matchData = { ...req.body };
+
+    const teamError = validateTeamsDiffer(matchData.homeTeamId, matchData.awayTeamId);
+    if (teamError) {
+      return res.status(400).json({ message: teamError });
+    }
+
+    if (!matchData.homeLineup?.managerId && matchData.homeTeamId) {
+      const homeManager = await Manager.findOne({ currentTeamId: matchData.homeTeamId }).lean();
+      if (homeManager) {
+        matchData.homeLineup = { ...matchData.homeLineup, managerId: homeManager._id };
+      }
+    }
+    if (!matchData.awayLineup?.managerId && matchData.awayTeamId) {
+      const awayManager = await Manager.findOne({ currentTeamId: matchData.awayTeamId }).lean();
+      if (awayManager) {
+        matchData.awayLineup = { ...matchData.awayLineup, managerId: awayManager._id };
+      }
+    }
+
+    const homeManagerId = matchData.homeLineup?.managerId;
+    const awayManagerId = matchData.awayLineup?.managerId;
+    const managerError = validateManagersDiffer(homeManagerId, awayManagerId);
+    if (managerError) {
+      return res.status(400).json({ message: managerError });
+    }
+
+    const dateError = validateCompletedDate(matchData.status, matchData.date);
+    if (dateError) {
+      return res.status(400).json({ message: dateError });
+    }
+
+    const enrollmentError = await validateTeamsInSeason(
+      matchData.seasonId,
+      matchData.homeTeamId,
+      matchData.awayTeamId
+    );
+    if (enrollmentError) {
+      return res.status(400).json({ message: enrollmentError });
+    }
+
+    const [teamClash, refereeClash, matchdayClash] = await Promise.all([
+      Match.findOne({
+        date: matchData.date,
+        $or: [
+          { homeTeamId: matchData.homeTeamId },
+          { awayTeamId: matchData.homeTeamId },
+          { homeTeamId: matchData.awayTeamId },
+          { awayTeamId: matchData.awayTeamId },
+        ],
+      }).lean(),
+
+      matchData.refereeId
+        ? Match.findOne({ date: matchData.date, refereeId: matchData.refereeId }).lean()
+        : null,
+
+      matchData.matchday
+        ? Match.findOne({
+            competitionId: matchData.competitionId,
+            seasonId: matchData.seasonId,
+            matchday: matchData.matchday,
+            $or: [
+              { homeTeamId: matchData.homeTeamId },
+              { awayTeamId: matchData.homeTeamId },
+              { homeTeamId: matchData.awayTeamId },
+              { awayTeamId: matchData.awayTeamId },
+            ],
+          }).lean()
+        : null,
+    ]);
+
+    if (teamClash) {
+      return res.status(400).json({ message: 'One of the selected teams already has a match scheduled at this exact date and time.' });
+    }
+    if (refereeClash) {
+      return res.status(400).json({ message: 'This referee is already assigned to another match at this exact date and time.' });
+    }
+    if (matchdayClash) {
+      return res.status(400).json({ message: 'One of the selected teams already has a match for this matchday in this competition and season.' });
+    }
+
+    matchData.score = normalizeScore(matchData.status, matchData.score);
+
+    const match = new Match(matchData);
+    await match.save();
+    res.status(201).json(match);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// GET /api/matches — List all matches
+router.get('/', async (req, res) => {
+  try {
+    const { competitionId, seasonId, matchday, teamId } = req.query;
+    const filter = {};
+    if (competitionId) filter.competitionId = competitionId;
+    if (seasonId) filter.seasonId = seasonId;
+    if (matchday) filter.matchday = Number(matchday);
+
+    if (teamId) {
+      filter.$or = [
+        { homeTeamId: teamId },
+        { awayTeamId: teamId }
+      ];
+    }
+
+    const matches = await Match.find(filter)
+      .populate('homeTeamId')
+      .populate('awayTeamId')
+      .populate('stadiumId')
+      .populate('refereeId')
+      .populate('seasonId');
+
+    res.json(matches);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// GET /api/matches/:id — Get single match
+router.get('/:id', async (req, res) => {
+  try {
+    const match = await Match.findById(req.params.id)
+      .populate('homeTeamId')
+      .populate('awayTeamId')
+      .populate('stadiumId')
+      .populate('refereeId')
+      .populate('seasonId');
+
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found' });
+    }
+
+    res.json(match);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// PATCH /api/matches/:id — Update match
+router.patch('/:id', async (req, res) => {
+  try {
+    const existing = await Match.findById(req.params.id).lean();
+    if (!existing) {
+      return res.status(404).json({ message: 'Match not found' });
+    }
+
+    const { homeLineup, awayLineup, ...rest } = req.body;
+
+    const effectiveHomeTeamId = rest.homeTeamId ?? existing.homeTeamId;
+    const effectiveAwayTeamId = rest.awayTeamId ?? existing.awayTeamId;
+    const effectiveRefereeId = rest.refereeId !== undefined ? rest.refereeId : existing.refereeId;
+    const effectiveDate = rest.date ?? existing.date;
+    const effectiveMatchday = rest.matchday !== undefined ? rest.matchday : existing.matchday;
+    const effectiveCompetitionId = rest.competitionId ?? existing.competitionId;
+    const effectiveSeasonId = rest.seasonId ?? existing.seasonId;
+    const effectiveStatus = rest.status ?? existing.status;
+
+    const teamError = validateTeamsDiffer(effectiveHomeTeamId, effectiveAwayTeamId);
+    if (teamError) {
+      return res.status(400).json({ message: teamError });
+    }
+
+    const effectiveHomeManagerId =
+      homeLineup && 'managerId' in homeLineup ? homeLineup.managerId : existing.homeLineup?.managerId;
+    const effectiveAwayManagerId =
+      awayLineup && 'managerId' in awayLineup ? awayLineup.managerId : existing.awayLineup?.managerId;
+    const managerError = validateManagersDiffer(effectiveHomeManagerId, effectiveAwayManagerId);
+    if (managerError) {
+      return res.status(400).json({ message: managerError });
+    }
+
+    const dateError = validateCompletedDate(effectiveStatus, effectiveDate);
+    if (dateError) {
+      return res.status(400).json({ message: dateError });
+    }
+
+    const seasonChanged = rest.seasonId && rest.seasonId.toString() !== existing.seasonId?.toString();
+    const homeTeamChanged = rest.homeTeamId && rest.homeTeamId.toString() !== existing.homeTeamId?.toString();
+    const awayTeamChanged = rest.awayTeamId && rest.awayTeamId.toString() !== existing.awayTeamId?.toString();
+
+    if (seasonChanged || homeTeamChanged || awayTeamChanged) {
+      const enrollmentError = await validateTeamsInSeason(
+        effectiveSeasonId,
+        effectiveHomeTeamId,
+        effectiveAwayTeamId
+      );
+      if (enrollmentError) {
+        return res.status(400).json({ message: enrollmentError });
+      }
+    }
+
+    const [teamClash, refereeClash, matchdayClash] = await Promise.all([
+      Match.findOne({
+        _id: { $ne: req.params.id },
+        date: effectiveDate,
+        $or: [
+          { homeTeamId: effectiveHomeTeamId },
+          { awayTeamId: effectiveHomeTeamId },
+          { homeTeamId: effectiveAwayTeamId },
+          { awayTeamId: effectiveAwayTeamId },
+        ],
+      }).lean(),
+
+      effectiveRefereeId
+        ? Match.findOne({
+            _id: { $ne: req.params.id },
+            date: effectiveDate,
+            refereeId: effectiveRefereeId,
+          }).lean()
+        : null,
+
+      effectiveMatchday
+        ? Match.findOne({
+            _id: { $ne: req.params.id },
+            competitionId: effectiveCompetitionId,
+            seasonId: effectiveSeasonId,
+            matchday: effectiveMatchday,
+            $or: [
+              { homeTeamId: effectiveHomeTeamId },
+              { awayTeamId: effectiveHomeTeamId },
+              { homeTeamId: effectiveAwayTeamId },
+              { awayTeamId: effectiveAwayTeamId },
+            ],
+          }).lean()
+        : null,
+    ]);
+
+    if (teamClash) {
+      return res.status(400).json({ message: 'One of the selected teams already has a match scheduled at this exact date and time.' });
+    }
+    if (refereeClash) {
+      return res.status(400).json({ message: 'This referee is already assigned to another match at this exact date and time.' });
+    }
+    if (matchdayClash) {
+      return res.status(400).json({ message: 'One of the selected teams already has a match for this matchday in this competition and season.' });
+    }
+
+    const updateOps = { ...rest };
+
+    if (rest.status || rest.score) {
+      updateOps.score = normalizeScore(effectiveStatus, rest.score ?? existing.score);
+    }
+
+    if (homeLineup && 'managerId' in homeLineup) {
+      updateOps['homeLineup.managerId'] = homeLineup.managerId || null;
+    }
+    if (awayLineup && 'managerId' in awayLineup) {
+      updateOps['awayLineup.managerId'] = awayLineup.managerId || null;
+    }
+
+    const updated = await Match.findByIdAndUpdate(
+      req.params.id,
+      { $set: updateOps },
+      { new: true, runValidators: true }
+    )
+      .populate('homeTeamId')
+      .populate('awayTeamId')
+      .populate('stadiumId')
+      .populate('refereeId')
+      .populate('seasonId');
+
+    res.json(updated);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// PUT /api/matches/:matchId/processed-stats — Python layer pushes advanced stats
+router.put('/:matchId/processed-stats', async (req, res) => {
+  try {
+    const { matchId } = req.params;
+    const { processedStats } = req.body;
+
+    const match = await Match.findByIdAndUpdate(
+      matchId,
+      { processedStats },
+      { new: true, runValidators: true }
+    );
+
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found' });
+    }
+
+    res.json(match);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// ─── NEW: POST /api/matches/:matchId/process — Trigger processing (FIX #2 + #7) ───
+router.post('/:matchId/process', async (req, res) => {
+  const { matchId } = req.params;
+  const triggerSource = req.body.trigger || 'manual';
+
+  try {
+    // FIX #2: Atomic guard + lastHeartbeat at enqueue time
+    const result = await Match.findOneAndUpdate(
+      { _id: matchId, processingStatus: 'pending' },
+      {
+        $set: {
+          processingStatus: 'queued',
+          queuedAt: new Date(),
+          queuedBy: triggerSource,
+          lastHeartbeat: new Date()
+        }
+      },
+      {
+        returnDocument: 'after',
+        writeConcern: { w: 'majority', j: true, wtimeout: 5000 }
+      }
+    );
+
+    if (!result) {
+      return res.status(409).json({ status: 'already_queued_or_processing' });
+    }
+
+    const path = '/api/internal/process-match';
+    const { timestamp, signature } = signRequest(path);
+
+    const { data } = await axios.post(
+      `${process.env.PYTHON_API_URL}${path}`,
+      { match_id: matchId, trigger_source: triggerSource },
+      {
+        headers: {
+          'X-Internal-Signature': signature,
+          'X-Timestamp': timestamp
+        },
+        timeout: 5000
+      }
+    );
+
+    res.status(202).json(data);
+  } catch (error) {
+    res.status(500).json({ status: 'error', message: 'Failed to enqueue processing' });
+  }
+});
+
+module.exports = router;
+const express = require('express');
+const router = express.Router();
+const MatchSquad = require('../models/MatchSquad');
+
+// Helper: deep-populate player with nationality
+const deepPopulatePlayer = {
+  path: 'playerId',
+  populate: { path: 'nationalityId', model: 'Country' }
+};
+
+// POST /api/matchsquads - إضافة لاعب لتشكيلة ماتش
+router.post('/', async (req, res) => {
+  try {
+    const squadEntry = new MatchSquad(req.body);
+    await squadEntry.save();
+    res.status(201).json(squadEntry);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// GET /api/matchsquads/match/:matchId - عرض كل تشكيلة ماتش معين
+router.get('/match/:matchId', async (req, res) => {
+  try {
+    const squad = await MatchSquad.find({ matchId: req.params.matchId })
+      .populate(deepPopulatePlayer)
+      .populate('teamId');
+    res.json(squad);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// GET /api/matchsquads?matchId=X
+router.get('/', async (req, res) => {
+  try {
+    const { matchId } = req.query;
+    if (!matchId) {
+      return res.status(400).json({ message: 'matchId is required' });
+    }
+    const squads = await MatchSquad.find({ matchId })
+      .populate(deepPopulatePlayer)
+      .populate('teamId');
+    res.json(squads);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// POST /api/matchsquads/bulk
+router.post('/bulk', async (req, res) => {
+  try {
+    const { matchId, teamIds, entries } = req.body;
+    if (!matchId || !Array.isArray(teamIds) || !Array.isArray(entries)) {
+      return res.status(400).json({ message: 'matchId, teamIds[], and entries[] are required' });
+    }
+
+    // --- كود الحماية لمنع اختيار اللاعب في الفريقين ---
+    const playerIdCounts = {};
+    entries.forEach((e) => {
+      playerIdCounts[e.playerId] = (playerIdCounts[e.playerId] || 0) + 1;
+    });
+    const duplicates = Object.entries(playerIdCounts).filter(([, count]) => count > 1);
+
+    if (duplicates.length > 0) {
+      return res.status(400).json({ message: 'لا يمكن اختيار اللاعب في الفريقين معاً!' });
+    }
+    // ------------------------------------------------
+
+    const keptPlayerIds = entries.map((e) => e.playerId);
+
+    // شيل أي لاعب اتشال (uncheck) من القايمة الحالية، لكن بس جوه الفريقين بتوع الماتش ده
+    await MatchSquad.deleteMany({
+      matchId,
+      teamId: { $in: teamIds },
+      playerId: { $nin: keptPlayerIds },
+    });
+
+    if (entries.length > 0) {
+      const operations = entries.map((entry) => ({
+        updateOne: {
+          filter: { matchId, playerId: entry.playerId },
+          update: {
+            $set: {
+              matchId,
+              teamId: entry.teamId,
+              playerId: entry.playerId,
+              shirtNumber: entry.shirtNumber,
+              position: entry.position,
+              isStarting: entry.isStarting,
+            },
+          },
+          upsert: true,
+        },
+      }));
+      await MatchSquad.bulkWrite(operations);
+    }
+
+    const squads = await MatchSquad.find({ matchId })
+      .populate(deepPopulatePlayer)
+      .populate('teamId');
+
+    res.json(squads);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+module.exports = router;
+const express = require('express');
+const router = express.Router();
+const redis = require('redis');
+const Player = require('../models/Player');
+const Match = require('../models/Match');
+
+// Cache-redis client (separate from broker-redis)
+const cacheRedis = redis.createClient({
+  url: process.env.REDIS_CACHE_URL || 'redis://cache-redis:6379/0'
+});
+cacheRedis.connect().catch(console.error);
+
+// GET /api/players — List all players
+router.get('/', async (req, res) => {
+  try {
+    const { teamId } = req.query;
+    const filter = teamId ? { primaryTeamId: teamId } : {};
+    const players = await Player.find(filter).populate('primaryTeamId');
+    res.json(players);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// GET /api/players/:id — Get single player
+router.get('/:id', async (req, res) => {
+  try {
+    const player = await Player.findById(req.params.id).populate('primaryTeamId');
+    if (!player) {
+      return res.status(404).json({ message: 'Player not found' });
+    }
+    res.json(player);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// GET /api/players/team/:teamId — Get players by team
+router.get('/team/:teamId', async (req, res) => {
+  try {
+    const players = await Player.find({ primaryTeamId: req.params.teamId });
+    res.json(players);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// POST /api/players — Create player
+router.post('/', async (req, res) => {
+  try {
+    const player = new Player(req.body);
+    await player.save();
+    res.status(201).json(player);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// PUT /api/players/:id — Update player
+router.put('/:id', async (req, res) => {
+  try {
+    const updated = await Player.findByIdAndUpdate(
+      req.params.id,
+      { $set: req.body },
+      { new: true, runValidators: true }
+    );
+    if (!updated) {
+      return res.status(404).json({ message: 'Player not found' });
+    }
+    res.json(updated);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// DELETE /api/players/:id — Delete player
+router.delete('/:id', async (req, res) => {
+  try {
+    const deleted = await Player.findByIdAndDelete(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ message: 'Player not found' });
+    }
+    res.json({ message: 'Player deleted successfully' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// ─── NEW: GET /api/players/:id/advanced-stats — Frontend-facing endpoint ───
+router.get('/:id/advanced-stats', async (req, res) => {
+  try {
+    const playerId = req.params.id;
+    const cacheKey = `player:stats:${playerId}`;
+
+    // 1. Try cache first
+    const cached = await cacheRedis.get(cacheKey);
+
+    if (cached) {
+      const parsed = JSON.parse(cached);
+
+      // Validate dataVersion freshness
+      const match = await Match.findOne({
+        _id: parsed.matchId || { $exists: true }
+      }).select('processedDataVersion processingStatus').lean();
+
+      if (!match || parsed.dataVersion === match.processedDataVersion) {
+        return res.json({
+          status: 'ready',
+          data: parsed
+        });
+      }
+
+      // Cache stale → delete and fall through
+      await cacheRedis.del(cacheKey);
+    }
+
+    // 2. Cache miss or stale → check if processing is in flight
+    const player = await Player.findById(playerId).lean();
+    if (!player) {
+      return res.status(404).json({ status: 'error', message: 'Player not found' });
+    }
+
+    // Find any match this player participated in that's currently processing
+    const processingMatch = await Match.findOne({
+      $or: [
+        { processingStatus: { $in: ['pending', 'queued', 'processing'] } }
+      ]
+    })
+      .select('_id processingStatus')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    if (processingMatch) {
+      return res.json({
+        status: 'processing',
+        message: 'Stats are being calculated for recent matches',
+        matchId: processingMatch._id,
+        processingStatus: processingMatch.processingStatus
+      });
+    }
+
+    // 3. No cache, no processing in flight → return basic placeholder
+    res.json({
+      status: 'processing',
+      message: 'Advanced stats not yet available. Trigger match processing first.',
+      data: {
+        totalMatches: 0,
+        totalGoals: 0,
+        totalAssists: 0,
+        avgRating: 0,
+        totalMinutes: 0,
+        totalShots: 0,
+        avgPassAccuracy: 0,
+        totalXG: 0,
+        totalXA: 0
+      }
+    });
+
+  } catch (error) {
+    res.status(500).json({ status: 'error', message: error.message });
+  }
+});
+
+module.exports = router;
+const express = require('express');
+const router = express.Router();
+const Referee = require('../models/Referee');
+
+router.post('/', async (req, res) => {
+  try {
+    const referee = new Referee(req.body);
+    await referee.save();
+    const populated = await Referee.findById(referee._id).populate('nationalityId');
+    res.status(201).json(populated);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.get('/', async (req, res) => {
+  try {
+    const referees = await Referee.find().populate('nationalityId');
+    res.json(referees);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.put('/:id', async (req, res) => {
+  try {
+    const updated = await Referee.findByIdAndUpdate(
+      req.params.id,
+      { $set: req.body },
+      { new: true, runValidators: true }
+    ).populate('nationalityId');
+
+    if (!updated) {
+      return res.status(404).json({ message: 'Referee not found' });
+    }
+
+    res.json(updated);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.delete('/:id', async (req, res) => {
+  try {
+    const deleted = await Referee.findByIdAndDelete(req.params.id);
+
+    if (!deleted) {
+      return res.status(404).json({ message: 'Referee not found' });
+    }
+
+    res.json({ message: 'Referee deleted successfully' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+module.exports = router;
+const express = require('express');
+const router = express.Router();
+const Season = require('../models/Season');
+
+// POST /api/seasons - Create a new season
+router.post('/', async (req, res) => {
+  try {
+    const season = new Season(req.body);
+    await season.save();
+    res.status(201).json(season);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// GET /api/seasons - List seasons (optionally filtered by competitionId)
+router.get('/', async (req, res) => {
+  try {
+    const { competitionId } = req.query;
+    const filter = competitionId ? { competitionId } : {};
+    const seasons = await Season.find(filter).populate('competitionId');
+    res.json(seasons);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// GET /api/seasons/:id - Get single season with teams populated
+router.get('/:id', async (req, res) => {
+  try {
+    const season = await Season.findById(req.params.id)
+      .populate('competitionId')
+      .populate('teams');
+
+    if (!season) {
+      return res.status(404).json({ message: 'Season not found' });
+    }
+
+    res.json(season);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// POST /api/seasons/:id/teams - Assign a team to a season
+router.post('/:id/teams', async (req, res) => {
+  try {
+    const { teamId } = req.body;
+
+    if (!teamId) {
+      return res.status(400).json({ message: 'teamId is required' });
+    }
+
+    const season = await Season.findByIdAndUpdate(
+      req.params.id,
+      { $addToSet: { teams: teamId } },
+      { new: true, runValidators: true }
+    ).populate('teams');
+
+    if (!season) {
+      return res.status(404).json({ message: 'Season not found' });
+    }
+
+    res.json(season);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// DELETE /api/seasons/:id/teams/:teamId - Remove a team from a season
+router.delete('/:id/teams/:teamId', async (req, res) => {
+  try {
+    const season = await Season.findByIdAndUpdate(
+      req.params.id,
+      { $pull: { teams: req.params.teamId } },
+      { new: true, runValidators: true }
+    ).populate('teams');
+
+    if (!season) {
+      return res.status(404).json({ message: 'Season not found' });
+    }
+
+    res.json(season);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+module.exports = router;
+const express = require('express');
+const router = express.Router();
+const Stadium = require('../models/Stadium');
+
+router.post('/', async (req, res) => {
+  try {
+    const stadium = new Stadium(req.body);
+    await stadium.save();
+    const populated = await Stadium.findById(stadium._id).populate('countryId');
+    res.status(201).json(populated);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.get('/', async (req, res) => {
+  try {
+    const stadiums = await Stadium.find().populate('countryId');
+    res.json(stadiums);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.put('/:id', async (req, res) => {
+  try {
+    const updated = await Stadium.findByIdAndUpdate(
+      req.params.id,
+      { $set: req.body },
+      { new: true, runValidators: true }
+    ).populate('countryId');
+
+    if (!updated) {
+      return res.status(404).json({ message: 'Stadium not found' });
+    }
+
+    res.json(updated);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.delete('/:id', async (req, res) => {
+  try {
+    const deleted = await Stadium.findByIdAndDelete(req.params.id);
+
+    if (!deleted) {
+      return res.status(404).json({ message: 'Stadium not found' });
+    }
+
+    res.json({ message: 'Stadium deleted successfully' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+module.exports = router;
+const express = require('express');
+const router = express.Router();
+const Team = require('../models/Team');
+
+// POST /api/teams - إنشاء فريق جديد
+router.post('/', async (req, res) => {
+  try {
+    const team = new Team(req.body);
+    await team.save();
+    res.status(201).json(team);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// GET /api/teams - عرض كل الفرق
+router.get('/', async (req, res) => {
+  try {
+    const teams = await Team.find().populate('countryId');
+    res.json(teams);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// GET /api/teams/:id - عرض فريق واحد بالتفصيل
+router.get('/:id', async (req, res) => {
+  try {
+    const team = await Team.findById(req.params.id).populate('countryId');
+
+    if (!team) {
+      return res.status(404).json({ message: 'Team not found' });
+    }
+
+    res.json(team);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// PUT /api/teams/:id - تعديل فريق
+router.put('/:id', async (req, res) => {
+  try {
+    const updated = await Team.findByIdAndUpdate(
+      req.params.id,
+      { $set: req.body },
+      { new: true, runValidators: true }
+    ).populate('countryId');
+
+    if (!updated) {
+      return res.status(404).json({ message: 'Team not found' });
+    }
+
+    res.json(updated);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// DELETE /api/teams/:id - حذف فريق
+router.delete('/:id', async (req, res) => {
+  try {
+    const deleted = await Team.findByIdAndDelete(req.params.id);
+
+    if (!deleted) {
+      return res.status(404).json({ message: 'Team not found' });
+    }
+
+    res.json({ message: 'Team deleted successfully' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+module.exports = router;
+const express = require('express');
+const router = express.Router();
+const User = require('../models/User');
+
+router.post('/', async (req, res) => {
+  try {
+    const user = new User(req.body);
+    await user.save();
+    res.status(201).json(user);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.get('/', async (req, res) => {
+  try {
+    const users = await User.find();
+    res.json(users);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+module.exports = router;

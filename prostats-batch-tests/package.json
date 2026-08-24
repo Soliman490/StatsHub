@@ -1,0 +1,18 @@
+{
+  "name": "prostats-batch-endpoint-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-contained integration tests for POST /api/events/batch against a real in-memory MongoDB. Does not touch or require the production backend to be running.",
+  "scripts": {
+    "test": "jest --runInBand --verbose"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "mongoose": "^7.6.3"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "mongodb-memory-server": "^9.1.6",
+    "supertest": "^6.3.4"
+  }
+}

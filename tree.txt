@@ -1,0 +1,196 @@
+
+C:\Users\solim\Desktop\ProStats
+ظ¤£ظ¤ظ¤ backend
+|  ظ¤£ظ¤ظ¤ cron
+|  |  ظ¤¤ظ¤ظ¤ staleSweep.js
+|  ظ¤£ظ¤ظ¤ Dockerfile
+|  ظ¤£ظ¤ظ¤ export-schema.js
+|  ظ¤£ظ¤ظ¤ full_db_schema.json
+|  ظ¤£ظ¤ظ¤ models
+|  |  ظ¤£ظ¤ظ¤ Competition.js
+|  |  ظ¤£ظ¤ظ¤ Country.js
+|  |  ظ¤£ظ¤ظ¤ Event.js
+|  |  ظ¤£ظ¤ظ¤ Manager.js
+|  |  ظ¤£ظ¤ظ¤ Match.js
+|  |  ظ¤£ظ¤ظ¤ MatchSquad.js
+|  |  ظ¤£ظ¤ظ¤ Player.js
+|  |  ظ¤£ظ¤ظ¤ Referee.js
+|  |  ظ¤£ظ¤ظ¤ Season.js
+|  |  ظ¤£ظ¤ظ¤ Stadium.js
+|  |  ظ¤£ظ¤ظ¤ Team.js
+|  |  ظ¤¤ظ¤ظ¤ User.js
+|  ظ¤£ظ¤ظ¤ package-lock.json
+|  ظ¤£ظ¤ظ¤ package.json
+|  ظ¤£ظ¤ظ¤ routes
+|  |  ظ¤£ظ¤ظ¤ competitions.js
+|  |  ظ¤£ظ¤ظ¤ countries.js
+|  |  ظ¤£ظ¤ظ¤ dashboard.js
+|  |  ظ¤£ظ¤ظ¤ events.js
+|  |  ظ¤£ظ¤ظ¤ managers.js
+|  |  ظ¤£ظ¤ظ¤ matches.js
+|  |  ظ¤£ظ¤ظ¤ matchSquads.js
+|  |  ظ¤£ظ¤ظ¤ players.js
+|  |  ظ¤£ظ¤ظ¤ referees.js
+|  |  ظ¤£ظ¤ظ¤ seasons.js
+|  |  ظ¤£ظ¤ظ¤ stadiums.js
+|  |  ظ¤£ظ¤ظ¤ teams.js
+|  |  ظ¤¤ظ¤ظ¤ users.js
+|  ظ¤£ظ¤ظ¤ scripts
+|  |  ظ¤£ظ¤ظ¤ createElClasico.js
+|  |  ظ¤£ظ¤ظ¤ migrateCountries.js
+|  |  ظ¤£ظ¤ظ¤ seedAllCountries.js
+|  |  ظ¤¤ظ¤ظ¤ seedDatabase.js
+|  ظ¤¤ظ¤ظ¤ server.js
+ظ¤£ظ¤ظ¤ docker-compose.yml
+ظ¤£ظ¤ظ¤ Pro-stats-web
+|  ظ¤£ظ¤ظ¤ Dockerfile
+|  ظ¤£ظ¤ظ¤ eslint.config.js
+|  ظ¤£ظ¤ظ¤ index.html
+|  ظ¤£ظ¤ظ¤ package-lock.json
+|  ظ¤£ظ¤ظ¤ package.json
+|  ظ¤£ظ¤ظ¤ public
+|  |  ظ¤£ظ¤ظ¤ favicon.svg
+|  |  ظ¤¤ظ¤ظ¤ icons.svg
+|  ظ¤£ظ¤ظ¤ README.md
+|  ظ¤£ظ¤ظ¤ src
+|  |  ظ¤£ظ¤ظ¤ App.tsx
+|  |  ظ¤£ظ¤ظ¤ assets
+|  |  |  ظ¤£ظ¤ظ¤ hero.png
+|  |  |  ظ¤¤ظ¤ظ¤ vite.svg
+|  |  ظ¤£ظ¤ظ¤ components
+|  |  |  ظ¤£ظ¤ظ¤ charts
+|  |  |  ظ¤£ظ¤ظ¤ common
+|  |  |  ظ¤£ظ¤ظ¤ layout
+|  |  |  |  ظ¤¤ظ¤ظ¤ MainLayout.tsx
+|  |  |  ظ¤£ظ¤ظ¤ matches
+|  |  |  |  ظ¤£ظ¤ظ¤ MatchesTable.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ MatchFilters.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ MatchRow.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ SquadPlayerRow.tsx
+|  |  |  |  ظ¤¤ظ¤ظ¤ SquadTeamPanel.tsx
+|  |  |  ظ¤£ظ¤ظ¤ modals
+|  |  |  |  ظ¤£ظ¤ظ¤ AddClubModal.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ AddCoachModal.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ AddMatchModal.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ AddPlayerModal.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ AddRefereeModal.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ AddSeasonModal.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ AddStadiumModal.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ AddTournamentModal.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ EditClubModal.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ EditManagerModal.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ EditMatchModal.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ EditPlayerModal.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ EditRefereeModal.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ EditStadiumModal.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ EditTournamentModal.tsx
+|  |  |  |  ظ¤¤ظ¤ظ¤ SquadBuilderModal.tsx
+|  |  |  ظ¤£ظ¤ظ¤ pitch
+|  |  |  |  ظ¤¤ظ¤ظ¤ layers
+|  |  |  |     ظ¤£ظ¤ظ¤ PassLayer.tsx
+|  |  |  |     ظ¤£ظ¤ظ¤ ShotLayer.tsx
+|  |  |  |     ظ¤¤ظ¤ظ¤ SoccerPitch.tsx
+|  |  |  ظ¤£ظ¤ظ¤ players
+|  |  |  |  ظ¤£ظ¤ظ¤ PlayerRow.tsx
+|  |  |  |  ظ¤¤ظ¤ظ¤ PlayersTable.tsx
+|  |  |  ظ¤£ظ¤ظ¤ tables
+|  |  |  ظ¤¤ظ¤ظ¤ ui
+|  |  |     ظ¤£ظ¤ظ¤ BackButton.tsx
+|  |  |     ظ¤£ظ¤ظ¤ CancelButton.tsx
+|  |  |     ظ¤£ظ¤ظ¤ CreateButton.tsx
+|  |  |     ظ¤£ظ¤ظ¤ DeleteButton.tsx
+|  |  |     ظ¤£ظ¤ظ¤ EntitySelect.tsx
+|  |  |     ظ¤£ظ¤ظ¤ index.ts
+|  |  |     ظ¤£ظ¤ظ¤ SaveButton.tsx
+|  |  |     ظ¤£ظ¤ظ¤ Table
+|  |  |     |  ظ¤¤ظ¤ظ¤ Table.tsx
+|  |  |     ظ¤¤ظ¤ظ¤ UpdateButton.tsx
+|  |  ظ¤£ظ¤ظ¤ constants
+|  |  ظ¤£ظ¤ظ¤ features
+|  |  |  ظ¤£ظ¤ظ¤ dashboard
+|  |  |  ظ¤£ظ¤ظ¤ filters
+|  |  |  |  ظ¤£ظ¤ظ¤ EventFilters.tsx
+|  |  |  |  ظ¤¤ظ¤ظ¤ TimeFilter.tsx
+|  |  |  ظ¤£ظ¤ظ¤ match-center
+|  |  |  |  ظ¤£ظ¤ظ¤ Lineups.tsx
+|  |  |  |  ظ¤£ظ¤ظ¤ MatchMomentum.tsx
+|  |  |  |  ظ¤¤ظ¤ظ¤ StatsPanel.tsx
+|  |  |  ظ¤¤ظ¤ظ¤ players
+|  |  ظ¤£ظ¤ظ¤ hooks
+|  |  |  ظ¤£ظ¤ظ¤ api
+|  |  |  |  ظ¤£ظ¤ظ¤ useCountries.ts
+|  |  |  |  ظ¤£ظ¤ظ¤ useDashboard.ts
+|  |  |  |  ظ¤£ظ¤ظ¤ useEvents.ts
+|  |  |  |  ظ¤£ظ¤ظ¤ useManagers.ts
+|  |  |  |  ظ¤£ظ¤ظ¤ useMatches.ts
+|  |  |  |  ظ¤£ظ¤ظ¤ useMatchSquads.ts
+|  |  |  |  ظ¤£ظ¤ظ¤ usePlayers.ts
+|  |  |  |  ظ¤£ظ¤ظ¤ useReferees.ts
+|  |  |  |  ظ¤£ظ¤ظ¤ useSeasons.ts
+|  |  |  |  ظ¤£ظ¤ظ¤ useStadiums.ts
+|  |  |  |  ظ¤£ظ¤ظ¤ useTeams.ts
+|  |  |  |  ظ¤¤ظ¤ظ¤ useTournaments.ts
+|  |  |  ظ¤¤ظ¤ظ¤ ui
+|  |  ظ¤£ظ¤ظ¤ index.css
+|  |  ظ¤£ظ¤ظ¤ layouts
+|  |  ظ¤£ظ¤ظ¤ lib
+|  |  ظ¤£ظ¤ظ¤ main.tsx
+|  |  ظ¤£ظ¤ظ¤ mocks
+|  |  ظ¤£ظ¤ظ¤ pages
+|  |  |  ظ¤£ظ¤ظ¤ ClubDetailsPage.tsx
+|  |  |  ظ¤£ظ¤ظ¤ ClubsPage.tsx
+|  |  |  ظ¤£ظ¤ظ¤ CoachDetailsPage.tsx
+|  |  |  ظ¤£ظ¤ظ¤ CoachesPage.tsx
+|  |  |  ظ¤£ظ¤ظ¤ DashboardPage.tsx
+|  |  |  ظ¤£ظ¤ظ¤ LoginPage.tsx
+|  |  |  ظ¤£ظ¤ظ¤ MatchCenterPage.tsx
+|  |  |  ظ¤£ظ¤ظ¤ MatchesPage.tsx
+|  |  |  ظ¤£ظ¤ظ¤ PlayerDetailsPage.tsx
+|  |  |  ظ¤£ظ¤ظ¤ PlayersPage.tsx
+|  |  |  ظ¤£ظ¤ظ¤ RefereesPage.tsx
+|  |  |  ظ¤£ظ¤ظ¤ RegisterPage.tsx
+|  |  |  ظ¤£ظ¤ظ¤ StadiumsPage.tsx
+|  |  |  ظ¤£ظ¤ظ¤ TournamentDetailsPage.tsx
+|  |  |  ظ¤¤ظ¤ظ¤ TournamentsPage.tsx
+|  |  ظ¤£ظ¤ظ¤ router
+|  |  ظ¤£ظ¤ظ¤ services
+|  |  |  ظ¤¤ظ¤ظ¤ apiClient.ts
+|  |  ظ¤£ظ¤ظ¤ store
+|  |  |  ظ¤£ظ¤ظ¤ useAppStore.ts
+|  |  |  ظ¤¤ظ¤ظ¤ useMatchStore.ts
+|  |  ظ¤£ظ¤ظ¤ styles
+|  |  ظ¤£ظ¤ظ¤ types
+|  |  |  ظ¤£ظ¤ظ¤ country.types.ts
+|  |  |  ظ¤£ظ¤ظ¤ event.types.ts
+|  |  |  ظ¤£ظ¤ظ¤ manager.types.ts
+|  |  |  ظ¤£ظ¤ظ¤ match.types.ts
+|  |  |  ظ¤£ظ¤ظ¤ matchsquad.types.ts
+|  |  |  ظ¤£ظ¤ظ¤ player.types.ts
+|  |  |  ظ¤£ظ¤ظ¤ referee.types.ts
+|  |  |  ظ¤£ظ¤ظ¤ season.types.ts
+|  |  |  ظ¤£ظ¤ظ¤ stadium.types.ts
+|  |  |  ظ¤£ظ¤ظ¤ team.types.ts
+|  |  |  ظ¤¤ظ¤ظ¤ tournament.types.ts
+|  |  ظ¤¤ظ¤ظ¤ utils
+|  |     ظ¤¤ظ¤ظ¤ mapEvents.ts
+|  ظ¤£ظ¤ظ¤ tsconfig.app.json
+|  ظ¤£ظ¤ظ¤ tsconfig.json
+|  ظ¤£ظ¤ظ¤ tsconfig.node.json
+|  ظ¤¤ظ¤ظ¤ vite.config.ts
+ظ¤£ظ¤ظ¤ python-api
+|  ظ¤£ظ¤ظ¤ Dockerfile
+|  ظ¤£ظ¤ظ¤ main.py
+|  ظ¤¤ظ¤ظ¤ requirements.txt
+ظ¤£ظ¤ظ¤ python-worker
+|  ظ¤£ظ¤ظ¤ analytics.py
+|  ظ¤£ظ¤ظ¤ Dockerfile
+|  ظ¤£ظ¤ظ¤ requirements.txt
+|  ظ¤¤ظ¤ظ¤ tasks.py
+ظ¤¤ظ¤ظ¤ tree.txt
+
+directory: 1407 file: 16508
+
+ignored: directory (26)
+
+
+[2K[1G

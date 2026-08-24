@@ -1,0 +1,519 @@
+const mongoose = require('mongoose');
+
+const competitionSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+    },
+    countryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Country',
+      required: true,
+    },
+    type: {
+      type: String,
+      required: true,
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+module.exports = mongoose.model('Competition', competitionSchema);
+const mongoose = require('mongoose');
+
+const countrySchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+      unique: true,
+    },
+    code: {
+      type: String,
+      required: true,
+      unique: true,
+      minlength: 3,
+      maxlength: 3,
+      uppercase: true,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+module.exports = mongoose.model('Country', countrySchema);
+const mongoose = require('mongoose');
+
+const eventSchema = new mongoose.Schema(
+  {
+    matchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Match',
+      required: true,
+    },
+    teamId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Team',
+      default: null,
+    },
+    playerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Player',
+      default: null,
+    },
+    eventType: {
+      type: String,
+      required: true,
+    },
+    success: {
+      type: Boolean,
+      default: null,
+    },
+    half: {
+      type: Number,
+      required: true,
+      enum: [1, 2],
+    },
+    minute: {
+      type: Number,
+      required: true,
+    },
+    second: {
+      type: Number,
+      required: true,
+    },
+    videoTime: {
+      type: Number,
+      required: true,
+    },
+    sequence: {
+      type: Number,
+      required: true,
+    },
+    location: {
+      x: { type: Number, default: -1 },
+      y: { type: Number, default: -1 },
+    },
+    normalizedLocation: {
+      x: { type: Number, default: -1 },
+      y: { type: Number, default: -1 },
+    },
+    chainId: {
+      type: Number,
+      default: null,
+    },
+    chainIndex: {
+      type: Number,
+      default: null,
+    },
+    relatedEventId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Event',
+      default: null,
+    },
+    attributes: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+// أهم index في النظام كله - بيسرّع ترتيب الأحداث داخل كل ماتش
+eventSchema.index({ matchId: 1, sequence: 1 });
+eventSchema.index({ playerId: 1, eventType: 1 });
+eventSchema.index({ matchId: 1, teamId: 1 });
+
+module.exports = mongoose.model('Event', eventSchema);
+const mongoose = require('mongoose');
+
+const managerSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+    },
+    nationalityId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Country',
+    },
+    birthDate: {
+      type: Date,
+      default: null,
+    },
+    currentTeamId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Team',
+    },
+    winRate: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 100,
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+module.exports = mongoose.model('Manager', managerSchema);
+const mongoose = require('mongoose');
+
+const halfBatchSchema = new mongoose.Schema({
+  half: { type: Number, enum: [1, 2] },
+  status: { type: String, enum: ['pending', 'received', 'verified'], default: 'pending' },
+  eventsCount: { type: Number, default: 0 },
+  receivedAt: Date,
+  verifiedAt: Date
+}, { _id: false });
+
+const matchSchema = new mongoose.Schema({
+  competitionId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Competition',
+    required: true,
+  },
+  seasonId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Season',
+    required: true,
+  },
+  stadiumId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Stadium',
+    required: true,
+  },
+  homeTeamId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Team',
+    required: true,
+  },
+  awayTeamId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Team',
+    required: true,
+  },
+  date: {
+    type: Date,
+    required: true,
+  },
+  matchday: {
+    type: Number,
+    default: 1,
+  },
+  refereeId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Referee',
+    default: null,
+  },
+  status: {
+    type: String,
+    enum: ['scheduled', 'in_progress', 'completed'],
+    default: 'scheduled',
+  },
+  score: {
+    home: { type: Number, default: 0 },
+    away: { type: Number, default: 0 },
+  },
+  homeLineup: {
+    managerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Manager', default: null },
+  },
+  awayLineup: {
+    managerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Manager', default: null },
+  },
+  processedStats: {
+    type: mongoose.Schema.Types.Mixed,
+    default: null,
+  },
+
+  // ─── NEW: Processing pipeline fields ───
+  processingStatus: {
+    type: String,
+    enum: ['pending', 'queued', 'processing', 'completed', 'error', 'partial', 'stale'],
+    default: 'pending'
+  },
+  halfBatches: {
+    type: [halfBatchSchema],
+    default: () => ([
+      { half: 1, status: 'pending', eventsCount: 0 },
+      { half: 2, status: 'pending', eventsCount: 0 }
+    ])
+  },
+  queuedAt: Date,
+  queuedBy: String,
+  processingStartedAt: Date,
+  lastHeartbeat: { type: Date, default: null },
+  completedAt: Date,
+  errorAt: Date,
+  attemptCount: { type: Number, default: 0 },
+  dataVersion: { type: Number, default: 0 },
+  processedDataVersion: { type: Number, default: 0 },
+  lastEventUpdate: Date,
+
+}, { timestamps: true });
+
+// Indexes for atomic guard and stale sweep
+matchSchema.index({ processingStatus: 1, lastHeartbeat: 1 });
+
+module.exports = mongoose.model('Match', matchSchema);
+const mongoose = require('mongoose');
+
+const matchSquadSchema = new mongoose.Schema(
+  {
+    matchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Match',
+      required: true,
+    },
+    teamId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Team',
+      required: true,
+    },
+    playerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Player',
+      required: true,
+    },
+    shirtNumber: {
+      type: Number,
+      required: true,
+    },
+    position: {
+      type: String,
+      required: true,
+    },
+    isStarting: {
+      type: Boolean,
+      default: true,
+    },
+    minuteIn: {
+      type: Number,
+      default: 0,
+    },
+    minuteOut: {
+      type: Number,
+      default: 90,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+// منع تكرار نفس اللاعب مرتين في نفس الماتش بالغلط
+matchSquadSchema.index({ matchId: 1, playerId: 1 }, { unique: true });
+
+module.exports = mongoose.model('MatchSquad', matchSquadSchema);
+const mongoose = require('mongoose');
+
+const playerSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+    },
+    birthDate: {
+      type: Date,
+    },
+    nationalityId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Country',
+      required: true,
+    },
+    preferredFoot: {
+      type: String,
+      enum: ['Left', 'Right', 'Both'],
+    },
+    primaryPosition: {
+      type: String,
+      required: true,
+    },
+    secondaryPositions: {
+      type: [String],
+      default: [],
+    },
+    height: {
+      type: Number,
+    },
+    weight: {
+      type: Number,
+    },
+    primaryTeamId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Team',
+    },
+    nationalTeamId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Team',
+    },
+    imageUrl: {
+      type: String,
+      default: '',
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+module.exports = mongoose.model('Player', playerSchema);
+const mongoose = require('mongoose');
+
+const refereeSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+    },
+    nationalityId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Country',
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+module.exports = mongoose.model('Referee', refereeSchema);
+const mongoose = require('mongoose');
+
+const seasonSchema = new mongoose.Schema(
+  {
+    competitionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Competition',
+      required: true,
+    },
+    label: {
+      type: String,
+      required: true,
+    },
+    startDate: {
+      type: Date,
+    },
+    endDate: {
+      type: Date,
+    },
+    teams: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Team' }],
+      default: [],
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+module.exports = mongoose.model('Season', seasonSchema);
+const mongoose = require('mongoose');
+
+const stadiumSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+    },
+    city: {
+      type: String,
+      required: true,
+    },
+    countryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Country',
+      required: true,
+    },
+    capacity: {
+      type: Number,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+module.exports = mongoose.model('Stadium', stadiumSchema);
+const mongoose = require('mongoose');
+
+const teamSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+    },
+    shortName: {
+      type: String,
+      required: true,
+    },
+    type: {
+      type: String,
+      enum: ['club', 'national'],
+      default: 'club',
+    },
+    countryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Country',
+      required: true,
+    },
+    logoUrl: {
+      type: String,
+      default: '',
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+module.exports = mongoose.model('Team', teamSchema);
+const mongoose = require('mongoose');
+
+const userSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+    },
+    email: {
+      type: String,
+    },
+    role: {
+      type: String,
+      enum: ['Analyst', 'Admin'],
+      default: 'Analyst',
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+module.exports = mongoose.model('User', userSchema);

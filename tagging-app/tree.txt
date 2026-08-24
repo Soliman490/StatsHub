@@ -1,0 +1,69 @@
+﻿
+C:\Users\solim\source\repos\ProStats
+ظ¤£ظ¤ظ¤ docs
+|  ظ¤¤ظ¤ظ¤ database-schema.md
+ظ¤£ظ¤ظ¤ packages
+|  ظ¤¤ظ¤ظ¤ Newtonsoft.Json.13.0.4
+|     ظ¤£ظ¤ظ¤ lib
+|     |  ظ¤£ظ¤ظ¤ net20
+|     |  |  ظ¤£ظ¤ظ¤ Newtonsoft.Json.dll
+|     |  |  ظ¤¤ظ¤ظ¤ Newtonsoft.Json.xml
+|     |  ظ¤£ظ¤ظ¤ net35
+|     |  |  ظ¤£ظ¤ظ¤ Newtonsoft.Json.dll
+|     |  |  ظ¤¤ظ¤ظ¤ Newtonsoft.Json.xml
+|     |  ظ¤£ظ¤ظ¤ net40
+|     |  |  ظ¤£ظ¤ظ¤ Newtonsoft.Json.dll
+|     |  |  ظ¤¤ظ¤ظ¤ Newtonsoft.Json.xml
+|     |  ظ¤£ظ¤ظ¤ net45
+|     |  |  ظ¤£ظ¤ظ¤ Newtonsoft.Json.dll
+|     |  |  ظ¤¤ظ¤ظ¤ Newtonsoft.Json.xml
+|     |  ظ¤£ظ¤ظ¤ net6.0
+|     |  |  ظ¤£ظ¤ظ¤ Newtonsoft.Json.dll
+|     |  |  ظ¤¤ظ¤ظ¤ Newtonsoft.Json.xml
+|     |  ظ¤£ظ¤ظ¤ netstandard1.0
+|     |  |  ظ¤£ظ¤ظ¤ Newtonsoft.Json.dll
+|     |  |  ظ¤¤ظ¤ظ¤ Newtonsoft.Json.xml
+|     |  ظ¤£ظ¤ظ¤ netstandard1.3
+|     |  |  ظ¤£ظ¤ظ¤ Newtonsoft.Json.dll
+|     |  |  ظ¤¤ظ¤ظ¤ Newtonsoft.Json.xml
+|     |  ظ¤¤ظ¤ظ¤ netstandard2.0
+|     |     ظ¤£ظ¤ظ¤ Newtonsoft.Json.dll
+|     |     ظ¤¤ظ¤ظ¤ Newtonsoft.Json.xml
+|     ظ¤£ظ¤ظ¤ LICENSE.md
+|     ظ¤£ظ¤ظ¤ Newtonsoft.Json.13.0.4.nupkg
+|     ظ¤£ظ¤ظ¤ packageIcon.png
+|     ظ¤¤ظ¤ظ¤ README.md
+ظ¤£ظ¤ظ¤ ProStats
+|  ظ¤£ظ¤ظ¤ ApiClient.cs
+|  ظ¤£ظ¤ظ¤ App.config
+|  ظ¤£ظ¤ظ¤ Form1.cs
+|  ظ¤£ظ¤ظ¤ Form1.Designer.cs
+|  ظ¤£ظ¤ظ¤ Form1.resx
+|  ظ¤£ظ¤ظ¤ MatchListForm.cs
+|  ظ¤£ظ¤ظ¤ MatchListForm.Designer.cs
+|  ظ¤£ظ¤ظ¤ MatchListForm.resx
+|  ظ¤£ظ¤ظ¤ Models.cs
+|  ظ¤£ظ¤ظ¤ packages.config
+|  ظ¤£ظ¤ظ¤ Program.cs
+|  ظ¤£ظ¤ظ¤ Properties
+|  |  ظ¤£ظ¤ظ¤ AssemblyInfo.cs
+|  |  ظ¤£ظ¤ظ¤ Resources.Designer.cs
+|  |  ظ¤£ظ¤ظ¤ Resources.resx
+|  |  ظ¤£ظ¤ظ¤ Settings.Designer.cs
+|  |  ظ¤¤ظ¤ظ¤ Settings.settings
+|  ظ¤£ظ¤ظ¤ ProStats.csproj
+|  ظ¤£ظ¤ظ¤ SquadSelectionForm.cs
+|  ظ¤£ظ¤ظ¤ SquadSelectionForm.Designer.cs
+|  ظ¤£ظ¤ظ¤ SquadSelectionForm.resx
+|  ظ¤£ظ¤ظ¤ VideoForm.cs
+|  ظ¤£ظ¤ظ¤ VideoForm.Designer.cs
+|  ظ¤¤ظ¤ظ¤ VideoForm.resx
+ظ¤£ظ¤ظ¤ ProStats.sln
+ظ¤¤ظ¤ظ¤ tree.txt
+
+directory: 17 file: 70
+
+ignored: directory (2)
+
+
+[2K[1G
