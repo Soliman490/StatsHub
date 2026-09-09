@@ -120,6 +120,17 @@ namespace ProStats
         private const double PitchWidth = 68.0;
         private const double PenaltyBoxLength = 16.5;
         private const double PenaltyBoxWidth = 40.32;
+        private const double SixYardBoxLength = 5.5;
+        private const double SixYardBoxWidth = 18.32;
+        private const double CenterCircleRadius = 9.15;
+        private const double PenaltySpotDistance = 11.0;
+        private const double GoalWidth = 7.32;
+        private const double CornerArcRadius = 1.0;
+        // Half the boundary-line pen width (2f), rounded up with a little
+        // slack for anti-aliasing — keeps the drawn pitch (and its outer
+        // stroke) fully inside pictureBoxPitch's clip area instead of being
+        // split across its edge and clipped at the corners.
+        private const float PitchLineInset = 8f;
         private const int ShotTargetHitTolerance = 8;
 
         // Real-world pitch aspect ratio (width:height) used to keep BOTH pitch
@@ -634,7 +645,6 @@ namespace ProStats
 
             pictureBoxPitch.Parent = panelCoordPitchCard;
             pictureBoxPitch.Dock = DockStyle.Fill;
-            pictureBoxPitch.SizeMode = PictureBoxSizeMode.StretchImage;
 
             UpdateEventLogEmptyState();
         }
@@ -1925,6 +1935,111 @@ namespace ProStats
 
         #region Pitch & Coordinates
 
+
+
+        /// <summary>
+        /// The rectangle actually used to draw/map the 105x68 pitch inside a
+        /// control of the given size — inset by PitchLineInset on all sides so
+        /// the boundary pen stroke and corner geometry never straddle the
+        /// control's clip edge. Both axes are inset by the same fixed pixel
+        /// amount, so the 105:68 aspect ratio is preserved to within a
+        /// fraction of a percent — not an arbitrary shrink.
+        /// </summary>
+        private static RectangleF GetPitchDrawBounds(Size controlSize)
+        {
+            float w = Math.Max(1, controlSize.Width - PitchLineInset * 2);
+            float h = Math.Max(1, controlSize.Height - PitchLineInset * 2);
+            return new RectangleF(PitchLineInset, PitchLineInset, w, h);
+        }
+        /// <summary>
+        /// Draws a regulation pitch scaled to exactly fill 'bounds', using the
+        /// SAME meter constants (PitchLength/PitchWidth/PenaltyBoxLength/
+        /// PenaltyBoxWidth/etc.) that GetPenaltyBoxSide and the rest of the
+        /// tagging logic already use. Because drawing and hit-testing share one
+        /// source of truth, the visual box and the logical box can never disagree.
+        /// Used ONLY by pictureBoxPitch (the coordinate/tagging pitch) — NOT
+        /// applied to pictureBox1 (the formation pitch), which keeps its
+        /// existing bitmap and behavior unchanged.
+        /// </summary>
+        /// 
+
+        private void DrawPitchLines(Graphics g, RectangleF bounds)
+        {
+            if (bounds.Width <= 0 || bounds.Height <= 0) return;
+
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float sx = bounds.Width / (float)PitchLength;
+            float sy = bounds.Height / (float)PitchWidth;
+
+            PointF Pt(double xM, double yM) =>
+                new PointF(bounds.X + (float)xM * sx, bounds.Y + (float)yM * sy);
+
+            void DrawRect(Pen pen, double x1, double y1, double x2, double y2)
+            {
+                PointF p1 = Pt(x1, y1), p2 = Pt(x2, y2);
+                g.DrawRectangle(pen, Math.Min(p1.X, p2.X), Math.Min(p1.Y, p2.Y),
+                    Math.Abs(p2.X - p1.X), Math.Abs(p2.Y - p1.Y));
+            }
+
+            void DrawArcDeg(Pen pen, double cx, double cy, double radiusM, float startDeg, float sweepDeg)
+            {
+                PointF c1 = Pt(cx - radiusM, cy - radiusM), c2 = Pt(cx + radiusM, cy + radiusM);
+                g.DrawArc(pen, Math.Min(c1.X, c2.X), Math.Min(c1.Y, c2.Y),
+                    Math.Abs(c2.X - c1.X), Math.Abs(c2.Y - c1.Y), startDeg, sweepDeg);
+            }
+
+            void DrawSpot(double xM, double yM)
+            {
+                PointF p = Pt(xM, yM);
+                using (var b = new SolidBrush(Color.White))
+                    g.FillEllipse(b, p.X - 2f, p.Y - 2f, 4f, 4f);
+            }
+
+            using (var grass = new SolidBrush(Color.FromArgb(0x1E, 0x5B, 0x2E)))
+                g.FillRectangle(grass, bounds);
+
+            using (var pen = new Pen(Color.FromArgb(230, 255, 255, 255), 2f))
+            {
+                g.DrawRectangle(pen, bounds.X, bounds.Y, bounds.Width, bounds.Height);
+
+                g.DrawLine(pen, Pt(PitchLength / 2, 0), Pt(PitchLength / 2, PitchWidth));
+                DrawArcDeg(pen, PitchLength / 2, PitchWidth / 2, CenterCircleRadius, 0, 360);
+                DrawSpot(PitchLength / 2, PitchWidth / 2);
+
+                double boxYMin = PitchWidth / 2 - PenaltyBoxWidth / 2;
+                double boxYMax = PitchWidth / 2 + PenaltyBoxWidth / 2;
+                double sixYMin = PitchWidth / 2 - SixYardBoxWidth / 2;
+                double sixYMax = PitchWidth / 2 + SixYardBoxWidth / 2;
+                double dOffset = Math.Acos((PenaltyBoxLength - PenaltySpotDistance) / CenterCircleRadius) * 180.0 / Math.PI;
+
+                foreach (int side in new[] { -1, 1 }) // -1 = left goal (x=0), +1 = right goal (x=PitchLength)
+                {
+                    double goalX = side < 0 ? 0 : PitchLength;
+                    double boxFrontX = side < 0 ? PenaltyBoxLength : PitchLength - PenaltyBoxLength;
+                    double sixFrontX = side < 0 ? SixYardBoxLength : PitchLength - SixYardBoxLength;
+                    double spotX = side < 0 ? PenaltySpotDistance : PitchLength - PenaltySpotDistance;
+
+                    DrawRect(pen, goalX, boxYMin, boxFrontX, boxYMax);
+                    DrawRect(pen, goalX, sixYMin, sixFrontX, sixYMax);
+                    DrawSpot(spotX, PitchWidth / 2);
+
+                    float arcCenterDeg = side < 0 ? 0f : 180f;
+                    DrawArcDeg(pen, spotX, PitchWidth / 2, CenterCircleRadius,
+                        arcCenterDeg - (float)dOffset, (float)dOffset * 2f);
+
+                    double goalMouthMin = PitchWidth / 2 - GoalWidth / 2;
+                    double goalMouthMax = PitchWidth / 2 + GoalWidth / 2;
+                    double goalBackX = side < 0 ? -2.0 : PitchLength + 2.0; // decorative, clipped at control edge
+                    DrawRect(pen, goalX, goalMouthMin, goalBackX, goalMouthMax);
+                }
+
+                DrawArcDeg(pen, 0, 0, CornerArcRadius, 0, 90);
+                DrawArcDeg(pen, PitchLength, 0, CornerArcRadius, 90, 90);
+                DrawArcDeg(pen, 0, PitchWidth, CornerArcRadius, 270, 90);
+                DrawArcDeg(pen, PitchLength, PitchWidth, CornerArcRadius, 180, 90);
+            }
+        }
+
         // Reports WHICH box was hit (not just whether one was) so the caller
         // can resolve its owning team. Still consumes raw click coordinates —
         // NormalizeCoordinatesForHalf is untouched and unused here.
@@ -1993,8 +2108,16 @@ namespace ProStats
             PictureBox clickedPitch = sender as PictureBox;
             if (clickedPitch == null || clickedPitch.Width == 0 || clickedPitch.Height == 0) return;
 
-            double xFraction = (double)e.X / clickedPitch.Width;
-            double yFraction = (double)e.Y / clickedPitch.Height;
+            // pictureBox1 is unchanged — its drawable area is still its full
+            // ClientSize. pictureBoxPitch's drawable area is now the inset
+            // rect DrawPitchLines actually renders into, so the click math
+            // must match that same rect or the two would drift apart again.
+            RectangleF clickedBounds = clickedPitch == pictureBoxPitch
+                ? GetPitchDrawBounds(clickedPitch.ClientSize)
+                : new RectangleF(0, 0, clickedPitch.Width, clickedPitch.Height);
+
+            double xFraction = (e.X - clickedBounds.X) / clickedBounds.Width;
+            double yFraction = (e.Y - clickedBounds.Y) / clickedBounds.Height;
 
             // Defensive clamp — a click right on the control's edge can land
             // a pixel outside due to rounding; keep it on the pitch.
@@ -2006,17 +2129,20 @@ namespace ProStats
 
             // The preview marker is always drawn on pictureBoxPitch (see
             // pictureBoxPitch_Paint), so project the fraction into that
-            // control's own pixel space. This is an identity mapping (i.e. a
-            // no-op) whenever clickedPitch already IS pictureBoxPitch.
+            // control's own inset drawable rect — the same rect the pitch
+            // itself is rendered into.
+            RectangleF markerBounds = GetPitchDrawBounds(pictureBoxPitch.ClientSize);
             lastClickLocation = new Point(
-                (int)Math.Round(xFraction * pictureBoxPitch.Width),
-                (int)Math.Round(yFraction * pictureBoxPitch.Height));
+                (int)Math.Round(markerBounds.X + xFraction * markerBounds.Width),
+                (int)Math.Round(markerBounds.Y + yFraction * markerBounds.Height));
 
             pictureBoxPitch.Invalidate();
         }
 
         private void pictureBoxPitch_Paint(object sender, PaintEventArgs e)
         {
+            DrawPitchLines(e.Graphics, GetPitchDrawBounds(pictureBoxPitch.ClientSize));
+
             if (lastClickLocation.X != -1)
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;

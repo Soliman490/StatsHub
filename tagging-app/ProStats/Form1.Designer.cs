@@ -30,7 +30,6 @@
         {
             this.components = new System.ComponentModel.Container();
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(Form1));
-            this.pictureBoxPitch = new System.Windows.Forms.PictureBox();
             this.lblTimer = new System.Windows.Forms.Label();
             this.btnPass = new System.Windows.Forms.Button();
             this.timer1 = new System.Windows.Forms.Timer(this.components);
@@ -70,23 +69,10 @@
             this.txtMatchId = new System.Windows.Forms.TextBox();
             this.btnSendEvents = new System.Windows.Forms.Button();
             this.btnEndMatch = new System.Windows.Forms.Button();
-            ((System.ComponentModel.ISupportInitialize)(this.pictureBoxPitch)).BeginInit();
+            this.pictureBoxPitch = new System.Windows.Forms.PictureBox();
             ((System.ComponentModel.ISupportInitialize)(this.pictureBox1)).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)(this.pictureBoxPitch)).BeginInit();
             this.SuspendLayout();
-            // 
-            // pictureBoxPitch
-            // 
-            this.pictureBoxPitch.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(0)))), ((int)(((byte)(192)))), ((int)(((byte)(0)))));
-            this.pictureBoxPitch.Image = ((System.Drawing.Image)(resources.GetObject("pictureBoxPitch.Image")));
-            this.pictureBoxPitch.Location = new System.Drawing.Point(753, 85);
-            this.pictureBoxPitch.Name = "pictureBoxPitch";
-            this.pictureBoxPitch.Size = new System.Drawing.Size(377, 231);
-            this.pictureBoxPitch.SizeMode = System.Windows.Forms.PictureBoxSizeMode.StretchImage;
-            this.pictureBoxPitch.TabIndex = 0;
-            this.pictureBoxPitch.TabStop = false;
-            this.pictureBoxPitch.Click += new System.EventHandler(this.pictureBoxPitch_Click);
-            this.pictureBoxPitch.Paint += new System.Windows.Forms.PaintEventHandler(this.pictureBoxPitch_Paint);
-            this.pictureBoxPitch.MouseClick += new System.Windows.Forms.MouseEventHandler(this.pictureBox1_MouseClick);
             // 
             // lblTimer
             // 
@@ -469,6 +455,18 @@
             this.btnEndMatch.UseVisualStyleBackColor = true;
             this.btnEndMatch.Click += new System.EventHandler(this.btnEndMatch_Click);
             // 
+            // pictureBoxPitch
+            // 
+            this.pictureBoxPitch.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(30)))), ((int)(((byte)(91)))), ((int)(((byte)(46)))));
+            this.pictureBoxPitch.Location = new System.Drawing.Point(753, 85);
+            this.pictureBoxPitch.Name = "pictureBoxPitch";
+            this.pictureBoxPitch.Size = new System.Drawing.Size(377, 231);
+            this.pictureBoxPitch.TabIndex = 0;
+            this.pictureBoxPitch.TabStop = false;
+            this.pictureBoxPitch.Click += new System.EventHandler(this.pictureBoxPitch_Click);
+            this.pictureBoxPitch.Paint += new System.Windows.Forms.PaintEventHandler(this.pictureBoxPitch_Paint);
+            this.pictureBoxPitch.MouseClick += new System.Windows.Forms.MouseEventHandler(this.pictureBox1_MouseClick);
+            // 
             // Form1
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(9F, 19F);
@@ -516,16 +514,14 @@
             this.Name = "Form1";
             this.Text = "Form1";
             this.Load += new System.EventHandler(this.Form1_Load);
-            ((System.ComponentModel.ISupportInitialize)(this.pictureBoxPitch)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.pictureBox1)).EndInit();
+            ((System.ComponentModel.ISupportInitialize)(this.pictureBoxPitch)).EndInit();
             this.ResumeLayout(false);
             this.PerformLayout();
 
         }
 
         #endregion
-
-        private System.Windows.Forms.PictureBox pictureBoxPitch;
         private System.Windows.Forms.Label lblTimer;
         private System.Windows.Forms.Button btnPass;
         private System.Windows.Forms.Timer timer1;
@@ -565,6 +561,7 @@
         private System.Windows.Forms.TextBox txtMatchId;
         private System.Windows.Forms.Button btnSendEvents;
         private System.Windows.Forms.Button btnEndMatch;
+        private System.Windows.Forms.PictureBox pictureBoxPitch;
     }
 }
 
