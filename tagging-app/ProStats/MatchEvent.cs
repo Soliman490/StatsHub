@@ -24,6 +24,8 @@ namespace ProStats
         public double Y { get; set; }
         public int Half { get; set; }
         public bool IsAssist { get; set; } = false;
+        public string PlayerId { get; set; }
+        public string TeamId { get; set; }
         public override string ToString()
         {
             if (RecordType == EventRecordType.Tombstone)

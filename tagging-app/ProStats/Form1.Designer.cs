@@ -84,6 +84,7 @@
             this.pictureBoxPitch.SizeMode = System.Windows.Forms.PictureBoxSizeMode.StretchImage;
             this.pictureBoxPitch.TabIndex = 0;
             this.pictureBoxPitch.TabStop = false;
+            this.pictureBoxPitch.Click += new System.EventHandler(this.pictureBoxPitch_Click);
             this.pictureBoxPitch.Paint += new System.Windows.Forms.PaintEventHandler(this.pictureBoxPitch_Paint);
             this.pictureBoxPitch.MouseClick += new System.Windows.Forms.MouseEventHandler(this.pictureBox1_MouseClick);
             // 

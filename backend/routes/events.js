@@ -309,14 +309,14 @@ router.patch('/:eventId', async (req, res) => {
     if (match) {
       const cacheRedis = req.app.locals.cacheRedis;
       if (cacheRedis) {
-        const pipeline = cacheRedis.pipeline();
-        pipeline.del(`match:stats:${event.matchId}`);
+        const multi = cacheRedis.multi();
+        multi.del(`match:stats:${event.matchId}`);
 
         const playerIds = await Event.distinct('playerId', { matchId: event.matchId });
         for (const pid of playerIds) {
-          if (pid) pipeline.del(`player:stats:${pid}`);
+          if (pid) multi.del(`player:stats:${pid}`);
         }
-        await pipeline.exec();
+        await multi.exec();
       }
     }
 

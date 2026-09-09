@@ -1,6 +1,6 @@
 const axios = require('axios');
 const Match = require('../models/Match');
-const { signRequest } = require('../routes/matches');
+const { signRequest } = require('../utils/internalAuth');
 
 async function staleSweep() {
   const cutoff = new Date(Date.now() - 10 * 60 * 1000); // 10 min no heartbeat

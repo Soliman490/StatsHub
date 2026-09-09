@@ -4,18 +4,11 @@ const crypto = require('crypto');
 const router = express.Router();
 const Match = require('../models/Match');
 const Manager = require('../models/Manager');
+const { signRequest } = require('../utils/internalAuth');
 
-const INTERNAL_SECRET = process.env.INTERNAL_API_SECRET;
 
 // ─── FIX #7: Timestamped HMAC signature ───
-function signRequest(path) {
-  const timestamp = Date.now().toString();
-  const signature = crypto
-    .createHmac('sha256', INTERNAL_SECRET)
-    .update(`${path}:${timestamp}`)
-    .digest('hex');
-  return { timestamp, signature };
-}
+
 
 // Shared validation helpers
 function validateTeamsDiffer(homeTeamId, awayTeamId) {
@@ -371,29 +364,26 @@ router.put('/:matchId/processed-stats', async (req, res) => {
 });
 
 // ─── NEW: POST /api/matches/:matchId/process — Trigger processing (FIX #2 + #7) ───
+// FIX #8 (BUG-1): Node no longer mutates processingStatus here. Previously this
+// route flipped pending -> queued *before* calling Python, but python-api's own
+// atomic guard only accepts pending/stale -> queued. That meant Python's guard
+// never matched a request that originated from this route, send_task() was never
+// called, and the match was left stuck at 'queued' with no Celery task.
+// Python's find_one_and_update is now the single authority for this transition;
+// Node only does a cheap, non-authoritative pre-check for a fast 404/409.
 router.post('/:matchId/process', async (req, res) => {
   const { matchId } = req.params;
   const triggerSource = req.body.trigger || 'manual';
 
   try {
-    // FIX #2: Atomic guard + lastHeartbeat at enqueue time
-    const result = await Match.findOneAndUpdate(
-      { _id: matchId, processingStatus: 'pending' },
-      {
-        $set: {
-          processingStatus: 'queued',
-          queuedAt: new Date(),
-          queuedBy: triggerSource,
-          lastHeartbeat: new Date()
-        }
-      },
-      {
-        returnDocument: 'after',
-        writeConcern: { w: 'majority', j: true, wtimeout: 5000 }
-      }
-    );
-
-    if (!result) {
+    const existing = await Match.findById(matchId, { processingStatus: 1 }).lean();
+    if (!existing) {
+      return res.status(404).json({ message: 'Match not found' });
+    }
+    if (!['pending', 'stale'].includes(existing.processingStatus)) {
+      // Non-authoritative fast path — Python's atomic guard is still the real
+      // gate, so this can't cause a duplicate enqueue even if it's stale by
+      // the time the Python call lands.
       return res.status(409).json({ status: 'already_queued_or_processing' });
     }
 
@@ -411,6 +401,10 @@ router.post('/:matchId/process', async (req, res) => {
         timeout: 5000
       }
     );
+
+    if (data.status === 'already_queued_or_processing') {
+      return res.status(409).json(data);
+    }
 
     res.status(202).json(data);
   } catch (error) {

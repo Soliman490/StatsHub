@@ -44,10 +44,17 @@ export interface MatchStats {
   awayTeam: TeamStats;
 }
 
+// ── Momentum interval: exact shape from Python analytics.py ──
 export interface MomentumPoint {
-  minute: number;
-  home: number;
-  away: number;
+  startMinute: number;
+  endMinute: number;
+  homePossession: number;
+  awayPossession: number;
+  homeTerritory: number;
+  awayTerritory: number;
+  homeShots: number;
+  awayShots: number;
+  dominance: number;
 }
 
 export interface MatchEvent {

@@ -9,6 +9,8 @@ from fastapi import FastAPI, Header, HTTPException, status, Request, Depends
 from pydantic import BaseModel
 from celery import Celery
 from pymongo import MongoClient, ReturnDocument
+from bson import ObjectId
+from bson.errors import InvalidId
 
 app = FastAPI()
 celery_app = Celery('prostats', broker=os.environ.get('CELERY_BROKER_URL', 'redis://broker-redis:6379/0'))
@@ -59,10 +61,15 @@ async def enqueue_match_processing(
 ):
     await verify_internal(request, x_internal_signature, x_timestamp)
 
+    try:
+        match_oid = ObjectId(req.match_id)
+    except (InvalidId, TypeError):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Malformed match_id")
+
     # FIX #1: Accept 'stale' as well as 'pending'
     result = db.matches.find_one_and_update(
         {
-            '_id': req.match_id,
+            '_id': match_oid,
             'processingStatus': {'$in': ['pending', 'stale']}
         },
         {
@@ -82,10 +89,31 @@ async def enqueue_match_processing(
             "match_id": req.match_id
         }
 
-    task = celery_app.send_task(
-        'process_match_batch',
-        args=[req.match_id]
-    )
+    # FIX #8 (BUG-1, part 2): send_task() failure here is ambiguous — the
+    # broker may have received the message despite a client-side exception
+    # (e.g. a connection drop after the publish, or an ack timeout). We
+    # deliberately do NOT roll processingStatus back to 'pending'/'stale' on
+    # this failure: if the message actually did reach the broker, a worker
+    # could later pick it up while Mongo says 'pending', but process_match_batch's
+    # own atomic guard only accepts 'queued'/'stale' — the task would then be
+    # silently dropped (AlreadyProcessingError) and the match would never
+    # process at all. Leaving the match at 'queued' keeps it inside the
+    # existing stale-sweep recovery path (10-minute heartbeat cutoff), which
+    # already knows how to safely requeue a 'queued' match that never
+    # progresses to 'processing'. We can't reliably distinguish "definitely
+    # never sent" from "sent, ack lost" with this Celery client, so every
+    # send_task() failure is treated as ambiguous.
+    try:
+        task = celery_app.send_task(
+            'process_match_batch',
+            args=[req.match_id]
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            f"Failed to enqueue Celery task for match {req.match_id}: {exc}. "
+            f"Match remains 'queued' for stale-sweep recovery."
+        )
 
     return {
         "status": "queued",

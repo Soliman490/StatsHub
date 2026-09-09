@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from celery import Celery, Task
 import pymongo
 import redis
+from bson import ObjectId
 
 # ─── Configuration ───
 celery_app = Celery('prostats', broker=os.environ.get('CELERY_BROKER_URL', 'redis://broker-redis:6379/0'))
@@ -42,7 +43,7 @@ class MatchProcessingTask(Task):
                   f"another worker already owns it. Ignoring.")
             return
 
-        match = db.matches.find_one({'_id': match_id})
+        match = db.matches.find_one({'_id': ObjectId(match_id)})
         db.deadLetters.insert_one({
             'matchId': match_id,
             'taskId': task_id,
@@ -51,7 +52,7 @@ class MatchProcessingTask(Task):
             'timestamp': datetime.utcnow()
         })
         db.matches.update_one(
-            {'_id': match_id},
+            {'_id': ObjectId(match_id)},
             {'$set': {'processingStatus': 'error', 'errorAt': datetime.utcnow()}}
         )
         # TODO: Send Slack/email alert
@@ -61,7 +62,7 @@ class MatchProcessingTask(Task):
 def heartbeat_thread(match_id, stop_event):
     while not stop_event.wait(30):
         db.matches.update_one(
-            {'_id': match_id},
+            {'_id': ObjectId(match_id)},
             {'$set': {'lastHeartbeat': datetime.utcnow()}}
         )
 
@@ -79,10 +80,11 @@ def heartbeat_thread(match_id, stop_event):
 def process_match_batch(self, match_id: str):
     stop_event = threading.Event()
     heartbeat = None
+    match_oid = ObjectId(match_id)
 
     # 1. Atomic start
     match = db.matches.find_one_and_update(
-        {'_id': match_id, 'processingStatus': {'$in': ['queued', 'stale']}},
+        {'_id': match_oid, 'processingStatus': {'$in': ['queued', 'stale']}},
         {
             '$set': {
                 'processingStatus': 'processing',
@@ -113,7 +115,7 @@ def process_match_batch(self, match_id: str):
         except (pymongo.errors.PyMongoError, TimeoutError, ConnectionError) as exc:
             raise TransientProcessingError(str(exc)) from exc
         # 3. FIX #6: Re-check dataVersion before writing cache
-        current = db.matches.find_one({'_id': match_id}, {'dataVersion': 1})
+        current = db.matches.find_one({'_id': match_oid}, {'dataVersion': 1})
         if current['dataVersion'] != captured_data_version:
             print(f"[{match_id}] dataVersion changed mid-task "
                   f"({captured_data_version} -> {current['dataVersion']}) — "
@@ -175,7 +177,7 @@ def process_match_batch(self, match_id: str):
 
         # 5. Mark completed
         db.matches.update_one(
-            {'_id': match_id},
+            {'_id': match_oid},
             {
                 '$set': {
                     'processingStatus': 'completed',

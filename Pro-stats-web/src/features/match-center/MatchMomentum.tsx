@@ -29,9 +29,9 @@ const MatchMomentum: React.FC<MatchMomentumProps> = ({
   }
 
   const chartData = data.map((d) => ({
-    minute: d.minute,
-    [homeTeamName]: d.home,
-    [awayTeamName]: d.away,
+    minute: d.startMinute,
+    [homeTeamName]: d.homePossession,
+    [awayTeamName]: d.awayPossession,
   }));
 
   return (

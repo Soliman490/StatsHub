@@ -45,13 +45,13 @@ const StatsPanel: React.FC<StatsPanelProps> = ({
   const advancedStats = [
     {
       label: 'Expected Goals (xG)',
-      team1: processedStats?.xG?.home?.toFixed(2) ?? '-',
-      team2: processedStats?.xG?.away?.toFixed(2) ?? '-',
+      team1: processedStats?.match?.home?.xG?.toFixed(2) ?? '-',
+      team2: processedStats?.match?.away?.xG?.toFixed(2) ?? '-',
     },
     {
       label: 'xA (Expected Assists)',
-      team1: processedStats?.xA?.home?.toFixed(2) ?? '-',
-      team2: processedStats?.xA?.away?.toFixed(2) ?? '-',
+      team1: processedStats?.match?.home?.xA?.toFixed(2) ?? '-',
+      team2: processedStats?.match?.away?.xA?.toFixed(2) ?? '-',
     },
     {
       label: 'Fouls',

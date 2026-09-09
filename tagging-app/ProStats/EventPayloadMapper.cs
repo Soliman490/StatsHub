@@ -133,6 +133,11 @@ namespace ProStats
                 ["attributes"] = attributes ?? new JObject()
             };
 
+            if (!string.IsNullOrEmpty(evt.PlayerId))
+                payload["playerId"] = evt.PlayerId;
+            if (!string.IsNullOrEmpty(evt.TeamId))
+                payload["teamId"] = evt.TeamId;
+
             return payload;
         }
 

@@ -173,6 +173,15 @@ namespace ProStats
         private Dictionary<string, string> playerNumbers = new Dictionary<string, string>();
         private Dictionary<string, string> playerTeams = new Dictionary<string, string>();
         private string currentMatchId = "";
+        private Dictionary<string, string> _playerIds = new Dictionary<string, string>();
+        private string _homeTeamId;
+        private string _awayTeamId;
+        private enum PitchSide { Left, Right }
+
+        // Which side Home starts the match on (1st half). Away is always the
+        // opposite — never stored separately, so it can't drift out of sync.
+        // Set once via ShowStartingSideDialog(); 2nd half is derived, not re-stored.
+        private PitchSide _homeSideFirstHalf;
         private FlowLayoutPanel panelActions;      // FlowLayoutPanel so buttons wrap into rows
         private Panel panelMatchControls;
         private Panel panelScoreboard;
@@ -1399,6 +1408,13 @@ namespace ProStats
                 Half = currentHalf
             };
 
+            if (playerName != "—")
+            {
+                newEvent.PlayerId = _playerIds.ContainsKey(playerName) ? _playerIds[playerName] : null;
+                string teamLabel = playerTeams.ContainsKey(playerName) ? playerTeams[playerName] : null;
+                newEvent.TeamId = teamLabel == "Home" ? _homeTeamId : teamLabel == "Away" ? _awayTeamId : null;
+            }
+
             _eventLog.Append(newEvent);
             _syncManager?.NotifyEventAppended(newEvent);
             listBoxEvents.Items.Insert(0, newEvent);
@@ -1654,6 +1670,37 @@ namespace ProStats
             _isDragging = false;
         }
 
+        // Positions both teams using the analyst-selected side mapping (GetTeamSide),
+        // instead of hardcoding Home=left/Away=right. Reuses the existing
+        // PositionPlayersOnPitch grid layout unchanged — only which list goes
+        // to which startX changes.
+        private void PositionTeamsBySide(List<Player> pitchPlayers, int half)
+        {
+            int pitchW = pictureBox1.ClientSize.Width > 0 ? pictureBox1.ClientSize.Width : 800;
+            int pitchH = pictureBox1.ClientSize.Height > 0 ? pictureBox1.ClientSize.Height : 500;
+
+            var homePlayers = pitchPlayers.Where(p => p.TeamLabel == "Home").ToList();
+            var awayPlayers = pitchPlayers.Where(p => p.TeamLabel == "Away").ToList();
+
+            var leftPlayers = GetTeamSide("Home", half) == PitchSide.Left ? homePlayers : awayPlayers;
+            var rightPlayers = GetTeamSide("Home", half) == PitchSide.Left ? awayPlayers : homePlayers;
+
+            PositionPlayersOnPitch(leftPlayers, startX: 50, startY: 50, pitchW / 2 - 40, pitchH - 80);
+            PositionPlayersOnPitch(rightPlayers, startX: pitchW / 2 + 40, startY: 50, pitchW / 2 - 80, pitchH - 80);
+        }
+
+        // Re-lays out existing player tokens for the new half's sides. Only
+        // moves buttons already on pictureBox1 — does not recreate them.
+        private void SwapSidesForSecondHalf()
+        {
+            PositionTeamsBySide(_pitchPlayers, currentHalf);
+            foreach (var p in _pitchPlayers)
+            {
+                if (_playerButtons.TryGetValue(p.Name, out var btn))
+                    btn.Location = new Point(p.X, p.Y);
+            }
+            pictureBox1.Invalidate();
+        }
         private void PositionPlayersOnPitch(List<Player> players, int startX, int startY, int pitchWidth, int pitchHeight)
         {
             // Spread players in a formation grid with proper spacing
@@ -1878,15 +1925,41 @@ namespace ProStats
 
         #region Pitch & Coordinates
 
-        private bool IsInsidePenaltyArea(double x, double y)
+        // Reports WHICH box was hit (not just whether one was) so the caller
+        // can resolve its owning team. Still consumes raw click coordinates —
+        // NormalizeCoordinatesForHalf is untouched and unused here.
+        private PitchSide? GetPenaltyBoxSide(double x, double y)
         {
             double yMin = (PitchWidth / 2) - (PenaltyBoxWidth / 2);
             double yMax = (PitchWidth / 2) + (PenaltyBoxWidth / 2);
+            bool inBoxWidth = y >= yMin && y <= yMax;
 
-            bool inLeftBox = x <= PenaltyBoxLength && y >= yMin && y <= yMax;
-            bool inRightBox = x >= (PitchLength - PenaltyBoxLength) && y >= yMin && y <= yMax;
+            bool inLeftBox = x >= 0 && x <= PenaltyBoxLength && inBoxWidth;
+            bool inRightBox = x <= PitchLength && x >= (PitchLength - PenaltyBoxLength) && inBoxWidth;
 
-            return inLeftBox || inRightBox;
+            if (inLeftBox) return PitchSide.Left;
+            if (inRightBox) return PitchSide.Right;
+            return null;
+        }
+
+        private static string OpponentTeam(string team) =>
+         team == "Home" ? "Away" : team == "Away" ? "Home" : team;
+
+        private static PitchSide Opposite(PitchSide side) =>
+            side == PitchSide.Left ? PitchSide.Right : PitchSide.Left;
+
+        // Half 2 is always the mirror of half 1 — computed, never stored, so
+        // StartSecondHalf() needs no extra bookkeeping.
+        private PitchSide GetTeamSide(string team, int half)
+        {
+            PitchSide homeSideThisHalf = half == 2 ? Opposite(_homeSideFirstHalf) : _homeSideFirstHalf;
+            return team == "Home" ? homeSideThisHalf : Opposite(homeSideThisHalf);
+        }
+
+        private bool IsOwnPenaltyBox(PitchSide boxSide, string foulingTeam)
+        {
+            if (foulingTeam != "Home" && foulingTeam != "Away") return false;
+            return GetTeamSide(foulingTeam, currentHalf) == boxSide;
         }
 
         private (double x, double y) NormalizeCoordinatesForHalf(double x, double y)
@@ -2043,6 +2116,7 @@ namespace ProStats
             }
 
             currentHalf = 2;
+            SwapSidesForSecondHalf();
             isAwaitingReceive = false;
             lastPasserTeam = "";
             lastPassPlayer = "";
@@ -2198,7 +2272,14 @@ namespace ProStats
 
             bool isShiftPressed = IsShiftPressed();
 
-            if (IsInsidePenaltyArea(lastClickedX, lastClickedY))
+            PitchSide? foulBoxSide = GetPenaltyBoxSide(lastClickedX, lastClickedY);
+            // pendingPlayerName is the FOULER only on the Shift ("Committed") click.
+            // On the paired non-Shift ("Won") click, pendingPlayerName is the victim,
+            // so the true fouling team is the opponent's.
+            string selectedTeam = GetPlayerTeam(pendingPlayerName);
+            string foulingTeam = isShiftPressed ? selectedTeam : OpponentTeam(selectedTeam);
+
+            if (foulBoxSide.HasValue && IsOwnPenaltyBox(foulBoxSide.Value, foulingTeam))
             {
                 string penaltyOutcome = isShiftPressed ? EventActions.PenaltyConceded : EventActions.PenaltyAwarded;
                 LogMatchEvent(pendingPlayerName, penaltyOutcome, lastClickedX, lastClickedY);
@@ -2215,7 +2296,10 @@ namespace ProStats
         {
             if (!ValidateSelection()) return;
 
-            if (IsInsidePenaltyArea(lastClickedX, lastClickedY))
+            PitchSide? handsBoxSide = GetPenaltyBoxSide(lastClickedX, lastClickedY);
+            string handsTeam = GetPlayerTeam(pendingPlayerName);
+
+            if (handsBoxSide.HasValue && IsOwnPenaltyBox(handsBoxSide.Value, handsTeam))
             {
                 LogMatchEvent(pendingPlayerName, EventActions.PenaltyAwardedHandball, lastClickedX, lastClickedY);
                 ResetPendingSelection();
@@ -2269,7 +2353,38 @@ namespace ProStats
         #endregion
 
         #region Dialog Builders
+        private PitchSide? ShowStartingSideDialog(ApiMatch match)
+        {
+            string homeName = match.HomeTeam?.Name ?? "Home";
+            string awayName = match.AwayTeam?.Name ?? "Away";
+            PitchSide? result = null;
 
+            using (Form sideForm = new Form())
+            {
+                sideForm.Text = "Starting Sides";
+                sideForm.Size = new Size(340, 220);
+                sideForm.StartPosition = FormStartPosition.CenterParent;
+                sideForm.FormBorderStyle = FormBorderStyle.FixedDialog;
+                sideForm.MaximizeBox = false;
+                sideForm.MinimizeBox = false;
+                sideForm.BackColor = Color.White;
+
+                Label lblPrompt = new Label { Text = "Select starting sides (1st half):", Location = new Point(20, 15), AutoSize = true };
+                RadioButton radHomeLeft = new RadioButton { Text = $"{homeName} ⬅ Left  |  {awayName} ➡ Right", Location = new Point(30, 50), Checked = true, AutoSize = true };
+                RadioButton radHomeRight = new RadioButton { Text = $"{homeName} ➡ Right  |  {awayName} ⬅ Left", Location = new Point(30, 80), AutoSize = true };
+                Label lblNote = new Label { Text = "Sides swap automatically at 2nd half.", ForeColor = Color.DimGray, Font = new Font("Segoe UI", 8f, FontStyle.Italic), Location = new Point(20, 120), AutoSize = true };
+                Button btnConfirm = new Button { Text = "Confirm", Location = new Point(110, 150), Size = new Size(100, 30), BackColor = Color.LightGreen };
+                btnConfirm.Click += (s, args) =>
+                {
+                    result = radHomeLeft.Checked ? PitchSide.Left : PitchSide.Right;
+                    sideForm.DialogResult = DialogResult.OK;
+                };
+
+                sideForm.Controls.AddRange(new Control[] { lblPrompt, radHomeLeft, radHomeRight, lblNote, btnConfirm });
+                if (sideForm.ShowDialog(this) != DialogResult.OK) return null;
+            }
+            return result;
+        }
         private void btnPenalty_Click(object sender, EventArgs e)
         {
             if (!ValidateSelection()) return;
@@ -2883,14 +2998,22 @@ namespace ProStats
                 finalSquad = squadForm.FinalSquad;
             }
 
-            // Step 3: Build tagging interface
-            LoadSquadIntoTaggingInterface(selectedMatch, finalSquad);
+            // Step 3: Starting sides (Home/Away Left/Right)
+            PitchSide? homeSideFirstHalf = ShowStartingSideDialog(selectedMatch);
+            if (homeSideFirstHalf == null) return;
+
+            // Step 4: Build tagging interface
+            LoadSquadIntoTaggingInterface(selectedMatch, finalSquad, homeSideFirstHalf.Value);
         }
 
-        private void LoadSquadIntoTaggingInterface(ApiMatch match, List<ApiMatchSquad> squads)
+        private void LoadSquadIntoTaggingInterface(ApiMatch match, List<ApiMatchSquad> squads, PitchSide homeSideFirstHalf)
         {
             playerNumbers.Clear();
             playerTeams.Clear();
+            _playerIds.Clear();
+            _homeTeamId = match.HomeTeam?.Id;
+            _awayTeamId = match.AwayTeam?.Id;
+            _homeSideFirstHalf = homeSideFirstHalf;
             _pitchPlayers.Clear();
             _benchPlayers.Clear();
 
@@ -2920,6 +3043,7 @@ namespace ProStats
 
                 playerNumbers[playerName] = shirtNumber.ToString();
                 playerTeams[playerName] = teamLabel;
+                _playerIds[playerName] = entry.PlayerId;
 
                 Player playerObj = new Player
                 {
@@ -2951,13 +3075,10 @@ namespace ProStats
                     MessageBoxIcon.Warning);
             }
 
-            int pitchW = pictureBox1.ClientSize.Width > 0 ? pictureBox1.ClientSize.Width : 800;
-            int pitchH = pictureBox1.ClientSize.Height > 0 ? pictureBox1.ClientSize.Height : 500;
-            PositionPlayersOnPitch(homeStarters, startX: 50, startY: 50, pitchW / 2 - 40, pitchH - 80);
-            PositionPlayersOnPitch(awayStarters, startX: pitchW / 2 + 40, startY: 50, pitchW / 2 - 80, pitchH - 80);
-
             _pitchPlayers.AddRange(homeStarters);
             _pitchPlayers.AddRange(awayStarters);
+
+            PositionTeamsBySide(_pitchPlayers, currentHalf);
 
             CreateTeamButtons(_pitchPlayers);
 
@@ -3081,6 +3202,11 @@ namespace ProStats
         #endregion
 
         private void txtMatchId_TextChanged(object sender, EventArgs e)
+        {
+
+        }
+
+        private void pictureBoxPitch_Click(object sender, EventArgs e)
         {
 
         }

@@ -15,6 +15,7 @@ from collections import defaultdict, Counter
 from datetime import datetime, timedelta
 from typing import Dict, List, Any, Optional, Tuple
 import pymongo
+from bson import ObjectId
 
 # ─── xG Model Constants ───
 # Pitch dimensions (normalized 0-100 scale)
@@ -493,11 +494,12 @@ def calculate_advanced_stats(match_id: str, db: pymongo.database.Database = None
         raise ValueError("Database connection required")
 
     # Fetch match and events
-    match = db.matches.find_one({'_id': match_id})
+    match_oid = ObjectId(match_id)
+    match = db.matches.find_one({'_id': match_oid})
     if not match:
         raise ValueError(f"Match {match_id} not found")
 
-    events = list(db.events.find({'matchId': match_id}).sort([('minute', 1), ('second', 1)]))
+    events = list(db.events.find({'matchId': match_oid}).sort([('minute', 1), ('second', 1)]))
 
     if not events:
         return {
@@ -631,7 +633,7 @@ def calculate_advanced_stats(match_id: str, db: pymongo.database.Database = None
             stats['passAccuracy'] = round(stats['passesCompleted'] / stats['passes'], 3)
 
         # Fetch player info for rating
-        player_doc = db.players.find_one({'_id': pid})
+        player_doc = db.players.find_one({'_id': ObjectId(pid)})
         position = player_doc.get('primaryPosition', 'Midfielder') if player_doc else 'Midfielder'
 
         stats['rating'] = _calculate_player_rating(stats, position)
