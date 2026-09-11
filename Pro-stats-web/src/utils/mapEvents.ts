@@ -13,7 +13,7 @@ export function mapEventsToMatchEvents(events: PopulatedEvent[]): MatchEvent[] {
 
       return {
         id: event._id,
-        type: event.eventType,
+         type: event.eventType.toLowerCase(),
         playerName: event.playerId?.name ?? 'Unknown',
         teamId: event.teamId?._id ?? '',
         minute: event.minute,

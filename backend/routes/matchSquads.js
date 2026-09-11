@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const MatchSquad = require('../models/MatchSquad');
+const Match = require('../models/Match');
 
 // Helper: deep-populate player with nationality
 const deepPopulatePlayer = {
@@ -50,10 +51,34 @@ router.get('/', async (req, res) => {
 // POST /api/matchsquads/bulk
 router.post('/bulk', async (req, res) => {
   try {
-    const { matchId, teamIds, entries } = req.body;
+       const { matchId, teamIds, entries } = req.body;
     if (!matchId || !Array.isArray(teamIds) || !Array.isArray(entries)) {
       return res.status(400).json({ message: 'matchId, teamIds[], and entries[] are required' });
     }
+
+    // --- تحقق من وجود الماتش وصحة الفرق المرسلة ---
+    const match = await Match.findById(matchId).select('homeTeamId awayTeamId').lean();
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found' });
+    }
+
+    const validTeamIds = [match.homeTeamId.toString(), match.awayTeamId.toString()];
+
+    const teamIdsValid = teamIds.length > 0 && teamIds.every((id) => validTeamIds.includes(id.toString()));
+    if (!teamIdsValid) {
+      return res.status(400).json({ message: 'teamIds must match the home/away teams of this match' });
+    }
+
+    const entryTeamIdsValid = entries.every((e) => validTeamIds.includes(e.teamId?.toString()));
+    if (!entryTeamIdsValid) {
+      return res.status(400).json({ message: 'One or more entries reference a team not in this match' });
+    }
+
+    const entriesWithinTeamScope = entries.every((e) => teamIds.some((id) => id.toString() === e.teamId?.toString()));
+    if (!entriesWithinTeamScope) {
+      return res.status(400).json({ message: 'One or more entries reference a team not included in teamIds' });
+    }
+    // ------------------------------------------------
 
     // --- كود الحماية لمنع اختيار اللاعب في الفريقين ---
     const playerIdCounts = {};

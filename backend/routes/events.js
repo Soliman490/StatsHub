@@ -253,7 +253,7 @@ router.get('/match/:matchId/stats', async (req, res) => {
           : event.teamId?.toString();
       if (!teamId || !stats[teamId]) return;
 
-      switch (event.eventType) {
+      switch (event.eventType.toLowerCase()) {
         case 'foul':
           stats[teamId].fouls += 1;
           break;
@@ -263,12 +263,12 @@ router.get('/match/:matchId/stats', async (req, res) => {
         case 'offside':
           stats[teamId].offsides += 1;
           break;
-        case 'yellow_card':
-          stats[teamId].yellowCards += 1;
+                case 'card': {
+          const cardType = event.attributes?.cardType?.toLowerCase();
+          if (cardType === 'yellow') stats[teamId].yellowCards += 1;
+          else if (cardType === 'red') stats[teamId].redCards += 1;
           break;
-        case 'red_card':
-          stats[teamId].redCards += 1;
-          break;
+        }
         default:
           break;
       }
