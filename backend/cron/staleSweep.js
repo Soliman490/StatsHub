@@ -27,7 +27,7 @@ async function staleSweep() {
     const path = '/api/internal/process-match';
     const { timestamp, signature } = signRequest(path);
 
-    try {
+       try {
       await axios.post(
         `${process.env.PYTHON_API_URL}${path}`,
         { match_id: match._id, trigger_source: 'stale_sweep' },
@@ -41,6 +41,39 @@ async function staleSweep() {
       );
     } catch (err) {
       console.error(`Stale sweep requeue failed for match ${match._id}:`, err.message);
+    }
+  }
+
+  // Self-healing: matches marked 'completed' whose primary processing trigger
+  // (PATCH /api/matches/:id) never successfully enqueued, so processingStatus
+  // is still stuck at its default 'pending'. Buffered so this never races a
+  // primary trigger that's still in flight.
+  const stuckCompletedCutoff = new Date(Date.now() - 3 * 60 * 1000); // 3 min buffer
+
+  const abandonedMatches = await Match.find({
+    status: 'completed',
+    processingStatus: 'pending',
+    updatedAt: { $lt: stuckCompletedCutoff }
+  }).lean();
+
+  for (const match of abandonedMatches) {
+    const path = '/api/internal/process-match';
+    const { timestamp, signature } = signRequest(path);
+
+    try {
+      await axios.post(
+        `${process.env.PYTHON_API_URL}${path}`,
+        { match_id: match._id, trigger_source: 'stale_sweep_completed_pending' },
+        {
+          headers: {
+            'X-Internal-Signature': signature,
+            'X-Timestamp': timestamp
+          },
+          timeout: 5000
+        }
+      );
+    } catch (err) {
+      console.error(`Stale sweep (completed/pending) requeue failed for match ${match._id}:`, err.message);
     }
   }
 }

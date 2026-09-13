@@ -8,7 +8,8 @@ namespace ProStats
     public enum EventRecordType
     {
         Event,
-        Tombstone
+        Tombstone,
+        Amendment
     }
     public class MatchEvent
     {
@@ -46,6 +47,17 @@ namespace ProStats
             {
                 RecordType = EventRecordType.Tombstone,
                 TargetEventId = targetEventId
+            };
+        }
+
+        public static MatchEvent CreateAmendment(Guid targetEventId, bool isAssist, string action)
+        {
+            return new MatchEvent
+            {
+                RecordType = EventRecordType.Amendment,
+                TargetEventId = targetEventId,
+                IsAssist = isAssist,
+                Action = action
             };
         }
     }

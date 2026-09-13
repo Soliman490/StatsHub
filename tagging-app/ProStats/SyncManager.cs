@@ -206,6 +206,41 @@ namespace ProStats
         /// request is made and the result reports HadNewEvents = false.</summary>
         public Task<SyncResult> TriggerSyncNow() => RunSyncCycleAsync(isManual: true);
 
+        /// <summary>Pushes a single already-amended event (Assist/Key Pass upgrade)
+        /// to the backend by (matchId, sequence), for the case where the event was
+        /// already synced — and its LocalSeq already passed by the cursor — before
+        /// the amendment happened, so it will never appear in a normal sync cycle's
+        /// unsynced list. Does not touch LastSyncedLocalSeq or the pending-bytes
+        /// counter; this is a side-channel update, not part of the ordered batch
+        /// pipeline. Uses SendAsync with an explicit PATCH HttpMethod since this
+        /// project targets .NET Framework 4.7.2, where HttpClient has no built-in
+        /// PatchAsync.</summary>
+        public async Task<bool> SyncAmendmentAsync(MatchEvent amendedEvent)
+        {
+            if (amendedEvent == null) return false;
+
+            try
+            {
+                JObject payload = _eventPayloadMapper(amendedEvent);
+                string url = $"{_apiBaseUrl}/events/match/{_matchId}/sequence/{amendedEvent.LocalSeq}";
+
+                using (var request = new HttpRequestMessage(new HttpMethod("PATCH"), url))
+                {
+                    request.Content = new StringContent(payload.ToString(), Encoding.UTF8, "application/json");
+
+                    using (var response = await _httpClient.SendAsync(request).ConfigureAwait(false))
+                    {
+                        return response.IsSuccessStatusCode;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Sync] SyncAmendmentAsync failed for LocalSeq {amendedEvent.LocalSeq}: {ex}");
+                return false;
+            }
+        }
+
         private static long ComputeByteSize(MatchEvent evt)
         {
             return Encoding.UTF8.GetByteCount(evt.ToJsonLine()) + 1;

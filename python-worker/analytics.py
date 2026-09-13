@@ -523,6 +523,9 @@ def calculate_advanced_stats(match_id: str, db: pymongo.database.Database = None
         'assists': 0,
         'shots': 0,
         'shotsOnTarget': 0,
+        'shotsOffTarget': 0,
+        'blockedShots': 0,
+        'woodwork': 0,
         'xG': 0.0,
         'xA': 0.0,
         'passes': 0,
@@ -564,20 +567,25 @@ def calculate_advanced_stats(match_id: str, db: pymongo.database.Database = None
             'success': event.get('success', True)
         })
 
-        # Goals
-        if event_type in GOAL_TYPES:
-            stats['goals'] += 1
-            # Also count as shot
+        # Shots (outcome-driven classification — `success` only means
+        # "was this a goal", not "on target"; see attributes.outcome instead)
+        if event_type in SHOT_TYPES or event_type in GOAL_TYPES:
             stats['shots'] += 1
-            stats['shotsOnTarget'] += 1
-            xg = _calculate_xg(event)
-            stats['xG'] += xg
 
-        # Shots (non-goal)
-        elif event_type in SHOT_TYPES:
-            stats['shots'] += 1
-            if event.get('success', False):  # On target
+            outcome = event.get('attributes', {}).get('outcome')
+
+            if outcome == 'Goal':
+                stats['goals'] += 1
                 stats['shotsOnTarget'] += 1
+            elif outcome == 'Shot Saved':
+                stats['shotsOnTarget'] += 1
+            elif outcome == 'Shot Missed':
+                stats['shotsOffTarget'] += 1
+            elif outcome == 'Shot Blocked':
+                stats['blockedShots'] += 1
+            elif outcome == 'Shot Woodwork':
+                stats['woodwork'] += 1
+
             xg = _calculate_xg(event)
             stats['xG'] += xg
 
@@ -591,10 +599,17 @@ def calculate_advanced_stats(match_id: str, db: pymongo.database.Database = None
             if event.get('success', True):
                 stats['passesCompleted'] += 1
 
-            # Key pass detection
+                       # Key pass detection
             attrs = event.get('attributes', {})
             if attrs.get('keyPass', attrs.get('key_pass', False)):
                 stats['keyPasses'] += 1
+
+            # Assist detection — assists are stored as eventType 'Pass' with
+            # attributes.assist = true (see EventPayloadMapper.cs), not as a
+            # separate 'Assist' eventType, so this can't be detected via the
+            # ASSIST_TYPES branch above.
+            if attrs.get('assist', False):
+                stats['assists'] += 1
 
             # xA calculation
             chain_id = event.get('chainId')
@@ -661,6 +676,9 @@ def calculate_advanced_stats(match_id: str, db: pymongo.database.Database = None
             'xA': round(sum(p['xA'] for p in home_players), 3),
             'shots': sum(p['shots'] for p in home_players),
             'shotsOnTarget': sum(p['shotsOnTarget'] for p in home_players),
+            'shotsOffTarget': sum(p['shotsOffTarget'] for p in home_players),
+            'blockedShots': sum(p['blockedShots'] for p in home_players),
+            'woodwork': sum(p['woodwork'] for p in home_players),
             'passes': sum(p['passes'] for p in home_players),
             'passAccuracy': round(sum(p['passesCompleted'] for p in home_players) / max(sum(p['passes'] for p in home_players), 1), 3),
             'duelsWon': sum(p['duelsWon'] for p in home_players),
@@ -674,6 +692,9 @@ def calculate_advanced_stats(match_id: str, db: pymongo.database.Database = None
             'xA': round(sum(p['xA'] for p in away_players), 3),
             'shots': sum(p['shots'] for p in away_players),
             'shotsOnTarget': sum(p['shotsOnTarget'] for p in away_players),
+            'shotsOffTarget': sum(p['shotsOffTarget'] for p in away_players),
+            'blockedShots': sum(p['blockedShots'] for p in away_players),
+            'woodwork': sum(p['woodwork'] for p in away_players),
             'passes': sum(p['passes'] for p in away_players),
             'passAccuracy': round(sum(p['passesCompleted'] for p in away_players) / max(sum(p['passes'] for p in away_players), 1), 3),
             'duelsWon': sum(p['duelsWon'] for p in away_players),

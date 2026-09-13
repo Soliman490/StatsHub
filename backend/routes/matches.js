@@ -324,7 +324,7 @@ router.patch('/:id', async (req, res) => {
       updateOps['awayLineup.managerId'] = awayLineup.managerId || null;
     }
 
-    const updated = await Match.findByIdAndUpdate(
+        const updated = await Match.findByIdAndUpdate(
       req.params.id,
       { $set: updateOps },
       { new: true, runValidators: true }
@@ -334,6 +334,27 @@ router.patch('/:id', async (req, res) => {
       .populate('stadiumId')
       .populate('refereeId')
       .populate('seasonId');
+
+    // Auto-trigger processing when a match transitions into 'completed'.
+    // Fire-and-forget: failures are logged only and must never fail this PATCH.
+    if (existing.status !== 'completed' && effectiveStatus === 'completed') {
+      const path = '/api/internal/process-match';
+      const { timestamp, signature } = signRequest(path);
+
+      axios.post(
+        `${process.env.PYTHON_API_URL}${path}`,
+        { match_id: req.params.id, trigger_source: 'end_match' },
+        {
+          headers: {
+            'X-Internal-Signature': signature,
+            'X-Timestamp': timestamp
+          },
+          timeout: 5000
+        }
+      ).catch((err) => {
+        console.error(`Failed to trigger processing for match ${req.params.id} after completion:`, err.message);
+      });
+    }
 
     res.json(updated);
   } catch (error) {

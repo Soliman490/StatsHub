@@ -66,11 +66,11 @@ async def enqueue_match_processing(
     except (InvalidId, TypeError):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Malformed match_id")
 
-    # FIX #1: Accept 'stale' as well as 'pending'
+    # Allow retrying matches that are pending, stale, or previously failed.
     result = db.matches.find_one_and_update(
         {
             '_id': match_oid,
-            'processingStatus': {'$in': ['pending', 'stale']}
+            'processingStatus': {'$in': ['pending', 'stale', 'error']}
         },
         {
             '$set': {

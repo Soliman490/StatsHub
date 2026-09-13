@@ -9,6 +9,7 @@ from celery import Celery, Task
 import pymongo
 import redis
 from bson import ObjectId
+from analytics import calculate_advanced_stats
 
 # ─── Configuration ───
 celery_app = Celery('prostats', broker=os.environ.get('CELERY_BROKER_URL', 'redis://broker-redis:6379/0'))
@@ -69,6 +70,7 @@ def heartbeat_thread(match_id, stop_event):
 
 # ─── Main Task ───
 @celery_app.task(
+    name='process_match_batch',
     bind=True,
     base=MatchProcessingTask,
     autoretry_for=(TransientProcessingError,),
@@ -108,8 +110,7 @@ def process_match_batch(self, match_id: str):
         heartbeat.daemon = True
         heartbeat.start()
 
-        # 2. Run analytics with real calculations
-        from analytics import calculate_advanced_stats
+               # 2. Run analytics with real calculations
         try:
             stats = calculate_advanced_stats(match_id, db)
         except (pymongo.errors.PyMongoError, TimeoutError, ConnectionError) as exc:

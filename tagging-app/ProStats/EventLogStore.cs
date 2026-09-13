@@ -106,10 +106,27 @@ namespace ProStats
                 all.Where(r => r.RecordType == EventRecordType.Tombstone && r.TargetEventId.HasValue)
                    .Select(r => r.TargetEventId.Value));
 
-            return all
+            var amendments = all
+                .Where(r => r.RecordType == EventRecordType.Amendment && r.TargetEventId.HasValue)
+                .GroupBy(r => r.TargetEventId.Value)
+                .ToDictionary(g => g.Key, g => g.OrderBy(r => r.LocalSeq).Last());
+
+            var events = all
                 .Where(r => r.RecordType == EventRecordType.Event && !tombstoned.Contains(r.EventId))
                 .OrderBy(r => r.LocalSeq)
                 .ToList();
+
+            foreach (var evt in events)
+            {
+                if (amendments.TryGetValue(evt.EventId, out var amendment))
+                {
+                    evt.IsAssist = amendment.IsAssist;
+                    if (!string.IsNullOrEmpty(amendment.Action))
+                        evt.Action = amendment.Action;
+                }
+            }
+
+            return events;
         }
     }
 }

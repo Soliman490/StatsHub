@@ -3,14 +3,25 @@ import React from 'react';
 interface EventFiltersProps {
   activeFilter: string;
   setFilter: (filter: string) => void;
+  homeTeamId: string;
+  awayTeamId: string;
+  homeTeamName: string;
+  awayTeamName: string;
 }
 
-const EventFilters: React.FC<EventFiltersProps> = ({ activeFilter, setFilter }) => {
+const EventFilters: React.FC<EventFiltersProps> = ({
+  activeFilter,
+  setFilter,
+  homeTeamId,
+  awayTeamId,
+  homeTeamName,
+  awayTeamName,
+}) => {
   // تعريف الأزرار اللي هتظهر
-  const filters = [
-    { id: 'all', label: 'All Events' },
-    { id: 'team_1', label: 'Liverpool Passes' },
-    { id: 'team_2', label: 'Chelsea Passes' }
+    const filters = [
+    { id: 'all', label: 'All Teams' },
+    { id: homeTeamId, label: homeTeamName },
+    { id: awayTeamId, label: awayTeamName }
   ];
 
   return (

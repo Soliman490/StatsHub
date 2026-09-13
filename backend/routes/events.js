@@ -320,6 +320,59 @@ router.patch('/:eventId', async (req, res) => {
       }
     }
 
+        res.json(event);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// PATCH /api/events/match/:matchId/sequence/:sequence — update an already-synced
+// event by (matchId, sequence) instead of _id. The C# tagging app never receives
+// Mongo _ids back from POST /batch (see comment above), so this is the only key
+// it can durably reference for an event it synced earlier — needed to push a
+// late Assist/Key Pass amendment to an event the client already sent. Mirrors
+// PATCH /:eventId's reprocessing + cache invalidation behavior exactly.
+router.patch('/match/:matchId/sequence/:sequence', async (req, res) => {
+  try {
+    const { matchId, sequence } = req.params;
+
+    const event = await Event.findOneAndUpdate(
+      { matchId, sequence: Number(sequence) },
+      req.body,
+      { new: true }
+    );
+    if (!event) {
+      return res.status(404).json({ message: 'Event not found for this matchId/sequence' });
+    }
+
+    // Trigger reprocessing
+    const match = await Match.findOneAndUpdate(
+      { _id: event.matchId },
+      {
+        $set: {
+          processingStatus: 'pending',
+          lastEventUpdate: new Date()
+        },
+        $inc: { dataVersion: 1 }
+      },
+      { returnDocument: 'after' }
+    );
+
+    // Invalidate cache immediately
+    if (match) {
+      const cacheRedis = req.app.locals.cacheRedis;
+      if (cacheRedis) {
+        const multi = cacheRedis.multi();
+        multi.del(`match:stats:${event.matchId}`);
+
+        const playerIds = await Event.distinct('playerId', { matchId: event.matchId });
+        for (const pid of playerIds) {
+          if (pid) multi.del(`player:stats:${pid}`);
+        }
+        await multi.exec();
+      }
+    }
+
     res.json(event);
   } catch (error) {
     res.status(400).json({ message: error.message });

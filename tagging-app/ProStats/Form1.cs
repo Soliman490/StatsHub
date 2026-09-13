@@ -1268,7 +1268,6 @@ namespace ProStats
         #endregion
 
         #region Event Action Parsing
-
         // All action strings that represent a *successful* pass of any kind.
         // Used to drive the pass/receive validation sequence uniformly across
         // Pass, Long Pass, Cross, and Throw-in.
@@ -1278,6 +1277,16 @@ namespace ProStats
     EventActions.LongPassSuccess,
     EventActions.CrossSuccess,
     EventActions.ThrowInSuccess
+};
+
+        // Actions by the current ball-holder that do NOT break an in-progress
+        // Assist/Key Pass candidacy — the holder keeps the ball, so the chain
+        // back to the originating pass stays alive. Recovery Success is
+        // deliberately excluded: it implies possession was lost before it.
+        private static readonly HashSet<string> PossessionPreservingActions = new HashSet<string>
+{
+    EventActions.ReceiveSuccess,
+    EventActions.DribbleSuccess
 };
 
 
@@ -2742,17 +2751,18 @@ namespace ProStats
             var shotResult = ShowShotDialog();
             if (shotResult == null) return;
 
-            // Snapshot BEFORE logging the shot: LogMatchEvent (via HandlePassReceiveSequence)
-            // will close isAwaitingReceive as part of processing the shot itself, so this is
-            // the only moment we can tell "nothing else happened between the pass and this shot".
-            bool shotFollowsPassDirectly = isAwaitingReceive && lastPassEvent != null;
+            // Snapshot BEFORE logging the shot: the scan reads listBoxEvents.Items
+            // as it stands right now, walking back through any possession-preserving
+            // actions (Receive/Dribble) by the shooter to find the pass that put the
+            // ball at their feet — or null if possession changed hands or was lost.
+            MatchEvent assistCandidate = FindAssistCandidateEvent(pendingPlayerName);
 
             bool shotLogged = LogMatchEvent(pendingPlayerName, $"Shot ({shotResult.Value.outcome}) - {shotResult.Value.foot}", lastClickedX, lastClickedY);
 
-            if (shotLogged && shotFollowsPassDirectly)
+            if (shotLogged && assistCandidate != null)
             {
                 bool isGoal = shotResult.Value.outcome == "Goal";
-                UpgradeLastPassToKeyPassOrAssist(isGoal);
+                UpgradeLastPassToKeyPassOrAssist(assistCandidate, isGoal);
             }
 
             ResetPendingSelection();
@@ -2768,25 +2778,112 @@ namespace ProStats
         /// called when the shot has already been confirmed to be the immediate next event after
         /// the pass (see btnShoot_Click) — so this never reaches back across unrelated events.
         /// </summary>
-        private void UpgradeLastPassToKeyPassOrAssist(bool isGoal)
+        /// <summary>
+        /// Walks backward from the shot, starting at the current holder (the
+        /// shooter), through possession-preserving actions by that same player
+        /// (Receive Success, Dribble Success), until either:
+        ///   - a different player's successful pass is found → that pass is the
+        ///     Assist/Key Pass candidate (the ball reached the holder via it), or
+        ///   - the chain is broken (a non-preserving action by the holder, an
+        ///     action by a different player that isn't a pass in, or a half
+        ///     marker) → no candidate.
+        /// Reads directly from listBoxEvents.Items, which always reflects the
+        /// current, live event history (Undo already removes items from it
+        /// immediately) — so this needs no separate invalidation bookkeeping
+        /// for Undo or Receive; both fall out of the scan naturally.
+        /// </summary>
+        private MatchEvent FindAssistCandidateEvent(string shooterName)
         {
-            if (lastPassEvent == null) return;
+            string currentHolder = shooterName;
 
-            if (lastPassEvent.Action == EventActions.PassSuccess && listBoxEvents.Items.Contains(lastPassEvent))
+            foreach (var item in listBoxEvents.Items)
             {
-                if (isGoal)
+                MatchEvent evt = item as MatchEvent;
+                if (evt == null) continue;
+
+                // Half markers break the chain — an assist/key pass must not
+                // carry across halves.
+                if (evt.PlayerInfo == "—") return null;
+
+                string eventPlayer = ExtractPlayerName(evt.PlayerInfo);
+
+                if (eventPlayer == currentHolder)
                 {
-                    lastPassEvent.IsAssist = true;
+                    if (PossessionPreservingActions.Contains(evt.Action))
+                    {
+                        continue; // holder unchanged, keep walking back
+                    }
+                    return null; // holder's own non-preserving action — chain broken
                 }
                 else
                 {
-                    lastPassEvent.Action = EventActions.KeyPass;
+                    if (SuccessfulPassActions.Contains(evt.Action))
+                    {
+                        return evt; // this pass brought the ball to currentHolder
+                    }
+                    if (evt.Action == EventActions.TackleFailed)
+                    {
+                        continue; // opponent's tackle failed — currentHolder kept the ball
+                    }
+                    return null; // different player, not a pass in — chain broken
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Converts the given pass event into either a Key Pass (shot missed/saved/etc.)
+        /// or leaves its Action but flags it as an Assist (shot was a Goal). Only ever
+        /// called with a candidate found by FindAssistCandidateEvent, which already
+        /// confirms the possession chain back to this pass is unbroken.
+        /// </summary>
+        private void UpgradeLastPassToKeyPassOrAssist(MatchEvent passEvent, bool isGoal)
+        {
+            if (passEvent == null) return;
+
+            if (SuccessfulPassActions.Contains(passEvent.Action) && listBoxEvents.Items.Contains(passEvent))
+            {
+                if (isGoal)
+                {
+                    passEvent.IsAssist = true;
+                }
+                else
+                {
+                    passEvent.Action = EventActions.KeyPass;
+                }
+
+                // Persist the upgrade so it survives resume — EventLogStore is
+                // append-only, so we record an amendment rather than rewriting
+                // the original line (mirrors the existing tombstone pattern).
+                _eventLog.Append(MatchEvent.CreateAmendment(
+                    passEvent.EventId,
+                    passEvent.IsAssist,
+                    passEvent.Action));
+
+                // If this Pass was already synced to the backend, the next normal
+                // sync cycle will never pick it up again (its LocalSeq is already
+                // behind the cursor) — push the amendment directly instead.
+                // Otherwise, do nothing extra: the next sync cycle already reads
+                // the amended state via ReplayLiveEvents.
+                if (passEvent.LocalSeq <= _syncState.LastSyncedLocalSeq)
+                {
+                    var eventToSync = passEvent;
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await _syncManager.SyncAmendmentAsync(eventToSync).ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"[Sync] Failed to sync late amendment: {ex}");
+                        }
+                    });
                 }
 
                 listBoxEvents.Invalidate(); // mutated in place — force that row to redraw
             }
-
-            lastPassEvent = null;
         }
 
         private (bool hitWoodwork, bool isInsideGoal) ClassifyShotClick(int clickX, int clickY, Point goalOrigin, int goalDrawWidth, int goalDrawHeight)
@@ -3245,6 +3342,20 @@ namespace ProStats
                 }
                 UpdateEventLogEmptyState();
                 UpdateEventCounter();
+
+                // Reconstruct the score from restored Goal events — score is a
+                // live-only counter, not itself persisted, so it must be
+                // recomputed from the replayed event list on resume.
+                foreach (var evt in resumedEvents)
+                {
+                    if (evt.Action != null && evt.Action.StartsWith("Shot (Goal)"))
+                    {
+                        if (evt.TeamId == _homeTeamId)
+                            ApplyGoalDelta("Home", 1);
+                        else if (evt.TeamId == _awayTeamId)
+                            ApplyGoalDelta("Away", 1);
+                    }
+                }
             }
         }
 

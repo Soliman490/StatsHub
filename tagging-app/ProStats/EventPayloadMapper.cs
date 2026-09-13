@@ -112,6 +112,9 @@ namespace ProStats
         {
             var (eventType, success, attributes) = ParseEventAction(evt.Action);
 
+            if (evt.IsAssist)
+                attributes["assist"] = true;
+
             var payload = new JObject
             {
                 ["eventType"] = eventType,
