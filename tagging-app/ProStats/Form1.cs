@@ -2098,7 +2098,16 @@ namespace ProStats
          team == "Home" ? "Away" : team == "Away" ? "Home" : team;
 
         private static PitchSide Opposite(PitchSide side) =>
-            side == PitchSide.Left ? PitchSide.Right : PitchSide.Left;
+        side == PitchSide.Left ? PitchSide.Right : PitchSide.Left;
+
+        // Raw pitch-meter half check — uses un-normalized click coordinates,
+        // same convention as GetPenaltyBoxSide (NormalizeCoordinatesForHalf is
+        // applied later, at InsertMatchEvent, only for storage/display).
+        private bool IsInHalf(double x, PitchSide side)
+        {
+            double halfLine = PitchLength / 2;
+            return side == PitchSide.Left ? x < halfLine : x > halfLine;
+        }
 
         // Half 2 is always the mirror of half 1 — computed, never stored, so
         // StartSecondHalf() needs no extra bookkeeping.
@@ -2364,7 +2373,23 @@ namespace ProStats
 
         private void btnReceive_Click(object sender, EventArgs e)
         {
-            LogOutcomeEvent(EventActions.ReceiveSuccess, EventActions.ReceiveFailed);
+            if (!ValidateSelection()) return;
+
+            MatchEvent precedingEvent = listBoxEvents.Items.Count > 0 ? listBoxEvents.Items[0] as MatchEvent : null;
+            if (precedingEvent != null && precedingEvent.Action.StartsWith(EventActions.ReceivePrefix))
+            {
+                MessageBox.Show(
+                    "Two Receive events cannot be recorded consecutively.",
+                    "Invalid Sequence",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                return;
+            }
+
+            string eventOutcome = IsShiftPressed() ? EventActions.ReceiveFailed : EventActions.ReceiveSuccess;
+            LogMatchEvent(pendingPlayerName, eventOutcome, lastClickedX, lastClickedY);
+
+            ResetPendingSelection();
         }
 
         private void btnRecovery_Click(object sender, EventArgs e)
@@ -2505,7 +2530,24 @@ namespace ProStats
 
         private void btnOffside_Click(object sender, EventArgs e)
         {
-            LogSimpleEvent(EventActions.Offside);
+            if (!ValidateSelection()) return;
+
+            string offsideTeam = GetPlayerTeam(pendingPlayerName);
+            PitchSide ownSide = GetTeamSide(offsideTeam, currentHalf);
+            PitchSide opponentSide = Opposite(ownSide);
+
+            if (!IsInHalf(lastClickedX, opponentSide))
+            {
+                MessageBox.Show(
+                    "Offside must be in the opponent's half.",
+                    "Invalid Location",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                return;
+            }
+
+            LogMatchEvent(pendingPlayerName, EventActions.Offside, lastClickedX, lastClickedY);
+            ResetPendingSelection();
         }
 
         private void btnOwnGoal_Click(object sender, EventArgs e)
