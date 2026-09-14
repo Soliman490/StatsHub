@@ -21,9 +21,14 @@ const eventSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
-    success: {
+        success: {
       type: Boolean,
       default: null,
+    },
+    status: {
+      type: String,
+      enum: ['active', 'voided'],
+      default: 'active',
     },
     half: {
       type: Number,

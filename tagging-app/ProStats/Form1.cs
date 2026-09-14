@@ -171,6 +171,7 @@ namespace ProStats
         private int currentHalf = 1;
         private VideoForm videoForm;
         private MatchEvent lastPassEvent = null;
+        private MatchEvent _focusedUndoEvent = null; // set via double-click on an Event Log row; targeted by Ctrl+Z instead of the latest event
         private string lastPassPlayer = "";
         private string pendingPlayerName = "";
         private bool isAwaitingReceive = false;
@@ -612,6 +613,7 @@ namespace ProStats
             listBoxEvents.DrawMode = DrawMode.OwnerDrawFixed;
             listBoxEvents.ItemHeight = 32;
             listBoxEvents.DrawItem += ListBoxEvents_DrawItem;
+            listBoxEvents.MouseDoubleClick += ListBoxEvents_MouseDoubleClick;
 
             // Placeholder shown when there are no events yet — purely visual,
             // toggled by UpdateEventLogEmptyState() wherever Items changes.
@@ -1132,12 +1134,22 @@ namespace ProStats
 
             bool isSelected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
             bool isLatestEvent = e.Index == 0;
-            Color rowBg = isSelected
-                ? Theme.ButtonHover
-                : (isLatestEvent ? BlendWithAccent(Theme.CardBg, Theme.AccentBlue, 0.16f) : Theme.CardBg);
+            bool isFocusedForUndo = evt == _focusedUndoEvent;
+            Color rowBg = isFocusedForUndo
+                ? BlendWithAccent(Theme.CardBg, Theme.AccentAmber, 0.30f)
+                : (isSelected
+                    ? Theme.ButtonHover
+                    : (isLatestEvent ? BlendWithAccent(Theme.CardBg, Theme.AccentBlue, 0.16f) : Theme.CardBg));
             using (var bgBrush = new SolidBrush(rowBg))
             {
                 g.FillRectangle(bgBrush, e.Bounds);
+            }
+            if (isFocusedForUndo)
+            {
+                using (var focusPen = new Pen(Theme.AccentAmber, 2))
+                {
+                    g.DrawRectangle(focusPen, e.Bounds.X + 1, e.Bounds.Y + 1, e.Bounds.Width - 3, e.Bounds.Height - 3);
+                }
             }
 
             // Half markers ("End of First Half" / "Start of Second Half") get a centered pill
@@ -1226,6 +1238,22 @@ namespace ProStats
             }
 
             e.DrawFocusRectangle();
+        }
+
+        /// <summary>Double-click focuses a specific event for targeted Ctrl+Z undo,
+        /// instead of always undoing the latest event. Focus is visual only
+        /// (highlighted row) until Ctrl+Z removes it or another event is
+        /// double-clicked.</summary>
+        private void ListBoxEvents_MouseDoubleClick(object sender, MouseEventArgs e)
+        {
+            int index = listBoxEvents.IndexFromPoint(e.Location);
+            if (index < 0 || index >= listBoxEvents.Items.Count) return;
+
+            MatchEvent evt = listBoxEvents.Items[index] as MatchEvent;
+            if (evt == null) return;
+
+            _focusedUndoEvent = evt;
+            listBoxEvents.Invalidate();
         }
 
         #endregion
@@ -3052,46 +3080,76 @@ namespace ProStats
 
         private void btnUndo_Click(object sender, EventArgs e)
         {
-            if (listBoxEvents.Items.Count > 0)
-            {
-                MatchEvent lastEvent = listBoxEvents.Items[0] as MatchEvent;
-
-                var confirmResult = MessageBox.Show($"Are you sure you want to delete the last event: {lastEvent.Action}?",
-                                                    "Confirm Undo",
-                                                    MessageBoxButtons.YesNo,
-                                                    MessageBoxIcon.Question);
-
-                if (confirmResult == DialogResult.Yes)
-                {
-                    if (IsGoalEvent(lastEvent, out string undoScoringTeam)) ApplyGoalDelta(undoScoringTeam, -1);
-                    listBoxEvents.Items.RemoveAt(0);
-
-                    // Write a tombstone to the durable log so this event is
-                    // excluded from ReplayLiveEvents and will never be synced.
-                    if (lastEvent != null && lastEvent.EventId != Guid.Empty)
-                    {
-                        _eventLog.AppendTombstone(lastEvent.EventId);
-                    }
-
-                    if (SuccessfulPassActions.Contains(lastEvent.Action))
-                    {
-                        isAwaitingReceive = false;
-                        lastPasserTeam = "";
-                        lastPassPlayer = "";
-                    }
-                    if (ReferenceEquals(lastEvent, lastPassEvent))
-                    {
-                        lastPassEvent = null;
-                    }
-
-                    UpdateEventLogEmptyState();
-                    UpdateEventCounter();
-                    pictureBoxPitch.Invalidate();
-                }
-            }
-            else
+            if (listBoxEvents.Items.Count == 0)
             {
                 MessageBox.Show("Nothing to undo!", "Info", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            // A double-clicked row stays targeted until it's removed or another
+            // row is double-clicked. If it's gone from the list for any reason,
+            // fall back to the default latest-event behavior instead of failing.
+            bool isFocusedUndo = _focusedUndoEvent != null && listBoxEvents.Items.Contains(_focusedUndoEvent);
+            MatchEvent targetEvent = isFocusedUndo ? _focusedUndoEvent : (listBoxEvents.Items[0] as MatchEvent);
+            if (targetEvent == null) return;
+
+            int targetIndex = listBoxEvents.Items.IndexOf(targetEvent);
+            bool isLatest = targetIndex == 0;
+
+            string confirmText = isFocusedUndo
+                ? $"Are you sure you want to delete this event: {targetEvent.Action}?"
+                : $"Are you sure you want to delete the last event: {targetEvent.Action}?";
+
+            var confirmResult = MessageBox.Show(confirmText,
+                                                "Confirm Undo",
+                                                MessageBoxButtons.YesNo,
+                                                MessageBoxIcon.Question);
+
+            if (confirmResult == DialogResult.Yes)
+            {
+                if (IsGoalEvent(targetEvent, out string undoScoringTeam)) ApplyGoalDelta(undoScoringTeam, -1);
+                listBoxEvents.Items.RemoveAt(targetIndex);
+
+                // Write a tombstone to the durable log so this event is
+                // excluded from ReplayLiveEvents and will never be synced
+                // (covers the not-yet-synced case).
+                if (targetEvent.EventId != Guid.Empty)
+                {
+                    _eventLog.AppendTombstone(targetEvent.EventId);
+
+                    // Already synced — a tombstone alone only affects future local
+                    // syncs, so void it directly by (matchId, sequence) instead.
+                    // Never touches any other event's LocalSeq/sequence and never
+                    // resends the batch.
+                    if (_syncManager != null && _syncManager.IsAlreadySynced(targetEvent.LocalSeq))
+                    {
+                        _ = _syncManager.SyncUndoAsync(targetEvent);
+                    }
+                }
+
+                // Only reset current pass-awaiting state if the event removed was
+                // actually the latest one — an older targeted removal (e.g. event
+                // #267 of 450) has no bearing on what's pending right now.
+                if (isLatest && SuccessfulPassActions.Contains(targetEvent.Action))
+                {
+                    isAwaitingReceive = false;
+                    lastPasserTeam = "";
+                    lastPassPlayer = "";
+                }
+                if (ReferenceEquals(targetEvent, lastPassEvent))
+                {
+                    lastPassEvent = null;
+                }
+
+                if (isFocusedUndo)
+                {
+                    _focusedUndoEvent = null;
+                }
+
+                UpdateEventLogEmptyState();
+                UpdateEventCounter();
+                pictureBoxPitch.Invalidate();
+                listBoxEvents.Invalidate();
             }
         }
 

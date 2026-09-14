@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Event = require('../models/Event');
 const Match = require('../models/Match');
+const { getGoalContribution } = require('../utils/goalScoring');
 
 // POST /api/events — تسجيل حدث واحد
 router.post('/', async (req, res) => {
@@ -108,10 +109,33 @@ router.post('/batch', async (req, res) => {
       }
     }
 
-    const acceptedSequences = [
+        const acceptedSequences = [
       ...insertedDocs.map((d) => d.sequence),
       ...duplicateSequences,
     ].sort((a, b) => a - b);
+
+    // Score update: only newly-inserted docs are considered, never
+    // duplicateSequences — a retried/duplicate batch must never double-count.
+    if (insertedDocs.length > 0) {
+      const matchForScore = await Match.findById(matchId, { homeTeamId: 1, awayTeamId: 1 }).lean();
+      if (matchForScore) {
+        const scoreDelta = insertedDocs.reduce(
+          (acc, doc) => {
+            const contribution = getGoalContribution(doc, matchForScore.homeTeamId, matchForScore.awayTeamId);
+            acc.home += contribution.home;
+            acc.away += contribution.away;
+            return acc;
+          },
+          { home: 0, away: 0 }
+        );
+        if (scoreDelta.home !== 0 || scoreDelta.away !== 0) {
+          await Match.updateOne(
+            { _id: matchId },
+            { $inc: { 'score.home': scoreDelta.home, 'score.away': scoreDelta.away } }
+          );
+        }
+      }
+    }
 
     res.status(200).json({
       batchId: batchId || null,
@@ -205,7 +229,7 @@ router.post('/batch-verify', async (req, res) => {
 // UNCHANGED.
 router.get('/match/:matchId', async (req, res) => {
   try {
-    const events = await Event.find({ matchId: req.params.matchId })
+    const events = await Event.find({ matchId: req.params.matchId, status: { $ne: 'voided' } })
       .sort({ sequence: 1 })
       .populate('playerId')
       .populate('teamId');
@@ -226,7 +250,7 @@ router.get('/match/:matchId/stats', async (req, res) => {
       return res.status(404).json({ message: 'Match not found' });
     }
 
-    const events = await Event.find({ matchId })
+       const events = await Event.find({ matchId, status: { $ne: 'voided' } })
       .populate('teamId', '_id name')
       .lean();
 
@@ -287,9 +311,28 @@ router.get('/match/:matchId/stats', async (req, res) => {
 // UNCHANGED.
 router.patch('/:eventId', async (req, res) => {
   try {
+    const oldEvent = await Event.findById(req.params.eventId).lean();
+    if (!oldEvent) {
+      return res.status(404).json({ message: 'Event not found' });
+    }
+
     const event = await Event.findByIdAndUpdate(req.params.eventId, req.body, { new: true });
     if (!event) {
       return res.status(404).json({ message: 'Event not found' });
+    }
+
+    // Score correction: diff goal contribution before vs. after this update.
+    // Covers goal->non-goal, non-goal->goal, goal-type change, and voiding —
+    // all as the same before/after delta, no special-casing needed.
+    const matchForScore = await Match.findById(event.matchId, { homeTeamId: 1, awayTeamId: 1 }).lean();
+    let scoreDelta = { home: 0, away: 0 };
+    if (matchForScore) {
+      const oldContribution = getGoalContribution(oldEvent, matchForScore.homeTeamId, matchForScore.awayTeamId);
+      const newContribution = getGoalContribution(event, matchForScore.homeTeamId, matchForScore.awayTeamId);
+      scoreDelta = {
+        home: newContribution.home - oldContribution.home,
+        away: newContribution.away - oldContribution.away,
+      };
     }
 
     // Trigger reprocessing
@@ -300,7 +343,7 @@ router.patch('/:eventId', async (req, res) => {
           processingStatus: 'pending',
           lastEventUpdate: new Date()
         },
-        $inc: { dataVersion: 1 }
+        $inc: { dataVersion: 1, 'score.home': scoreDelta.home, 'score.away': scoreDelta.away }
       },
       { returnDocument: 'after' }
     );
@@ -336,6 +379,11 @@ router.patch('/match/:matchId/sequence/:sequence', async (req, res) => {
   try {
     const { matchId, sequence } = req.params;
 
+    const oldEvent = await Event.findOne({ matchId, sequence: Number(sequence) }).lean();
+    if (!oldEvent) {
+      return res.status(404).json({ message: 'Event not found for this matchId/sequence' });
+    }
+
     const event = await Event.findOneAndUpdate(
       { matchId, sequence: Number(sequence) },
       req.body,
@@ -343,6 +391,18 @@ router.patch('/match/:matchId/sequence/:sequence', async (req, res) => {
     );
     if (!event) {
       return res.status(404).json({ message: 'Event not found for this matchId/sequence' });
+    }
+
+    // Score correction: diff goal contribution before vs. after this update.
+    const matchForScore = await Match.findById(matchId, { homeTeamId: 1, awayTeamId: 1 }).lean();
+    let scoreDelta = { home: 0, away: 0 };
+    if (matchForScore) {
+      const oldContribution = getGoalContribution(oldEvent, matchForScore.homeTeamId, matchForScore.awayTeamId);
+      const newContribution = getGoalContribution(event, matchForScore.homeTeamId, matchForScore.awayTeamId);
+      scoreDelta = {
+        home: newContribution.home - oldContribution.home,
+        away: newContribution.away - oldContribution.away,
+      };
     }
 
     // Trigger reprocessing
@@ -353,7 +413,7 @@ router.patch('/match/:matchId/sequence/:sequence', async (req, res) => {
           processingStatus: 'pending',
           lastEventUpdate: new Date()
         },
-        $inc: { dataVersion: 1 }
+        $inc: { dataVersion: 1, 'score.home': scoreDelta.home, 'score.away': scoreDelta.away }
       },
       { returnDocument: 'after' }
     );

@@ -499,8 +499,8 @@ def calculate_advanced_stats(match_id: str, db: pymongo.database.Database = None
     if not match:
         raise ValueError(f"Match {match_id} not found")
 
-    events = list(db.events.find({'matchId': match_oid}).sort([('minute', 1), ('second', 1)]))
-
+    events = list(db.events.find({'matchId': match_oid, 'status': {'$ne': 'voided'}}).sort([('minute', 1), ('second', 1)]))
+        
     if not events:
         return {
             'players': {},

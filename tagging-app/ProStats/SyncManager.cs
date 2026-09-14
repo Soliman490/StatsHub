@@ -241,6 +241,47 @@ namespace ProStats
             }
         }
 
+        /// <summary>True if the given LocalSeq has already been accepted by the
+        /// backend (i.e. is at or behind the sync cursor). Used by Undo to decide
+        /// whether an already-synced event needs a void PATCH in addition to the
+        /// local tombstone.</summary>
+        public bool IsAlreadySynced(long localSeq)
+        {
+            return localSeq <= _syncState.LastSyncedLocalSeq;
+        }
+
+        /// <summary>Voids an already-synced event by (matchId, sequence) so the
+        /// backend excludes it from score, stats, and analytics — used when Undo
+        /// targets an event that was already accepted by a previous sync. Mirrors
+        /// SyncAmendmentAsync's PATCH mechanism exactly; does not touch
+        /// LastSyncedLocalSeq or the pending-bytes counter, since this is a
+        /// side-channel update outside the ordered batch pipeline.</summary>
+        public async Task<bool> SyncUndoAsync(MatchEvent targetEvent)
+        {
+            if (targetEvent == null) return false;
+
+            try
+            {
+                var payload = new JObject { ["status"] = "voided" };
+                string url = $"{_apiBaseUrl}/events/match/{_matchId}/sequence/{targetEvent.LocalSeq}";
+
+                using (var request = new HttpRequestMessage(new HttpMethod("PATCH"), url))
+                {
+                    request.Content = new StringContent(payload.ToString(), Encoding.UTF8, "application/json");
+
+                    using (var response = await _httpClient.SendAsync(request).ConfigureAwait(false))
+                    {
+                        return response.IsSuccessStatusCode;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Sync] SyncUndoAsync failed for LocalSeq {targetEvent.LocalSeq}: {ex}");
+                return false;
+            }
+        }
+
         private static long ComputeByteSize(MatchEvent evt)
         {
             return Encoding.UTF8.GetByteCount(evt.ToJsonLine()) + 1;
