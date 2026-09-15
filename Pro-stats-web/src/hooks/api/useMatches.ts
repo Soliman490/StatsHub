@@ -48,6 +48,19 @@ export function useUpdateMatch() {
     },
   });
 }
+
+export function useDeleteMatch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data } = await apiClient.delete(`/matches/${id}`);
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: MATCHES_QUERY_KEY });
+    },
+  });
+}
   export function useMatch(id?: string) {
   return useQuery({
     queryKey: [...MATCHES_QUERY_KEY, 'detail', id],

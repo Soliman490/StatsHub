@@ -111,9 +111,15 @@ namespace ProStats
                 .GroupBy(r => r.TargetEventId.Value)
                 .ToDictionary(g => g.Key, g => g.OrderBy(r => r.LocalSeq).Last());
 
+                        // Chronological order (Half, then EventTime) — LocalSeq is a sync/
+            // idempotency concern only, and must NOT determine display/replay
+            // order once historical (Focus-based) insertion can produce events
+            // whose LocalSeq is higher than an earlier-in-time neighbor's.
             var events = all
                 .Where(r => r.RecordType == EventRecordType.Event && !tombstoned.Contains(r.EventId))
-                .OrderBy(r => r.LocalSeq)
+                .OrderBy(r => r.Half)
+                .ThenBy(r => r.EventTime)
+                .ThenBy(r => r.LocalSeq)
                 .ToList();
 
             foreach (var evt in events)

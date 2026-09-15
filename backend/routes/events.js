@@ -229,8 +229,11 @@ router.post('/batch-verify', async (req, res) => {
 // UNCHANGED.
 router.get('/match/:matchId', async (req, res) => {
   try {
+    // Chronological order: sequence (LocalSeq) is a sync/idempotency concern
+    // only — historical (Focus-based) insertion from the tagging app can
+    // produce an event with a higher sequence than an earlier-in-time one.
     const events = await Event.find({ matchId: req.params.matchId, status: { $ne: 'voided' } })
-      .sort({ sequence: 1 })
+      .sort({ half: 1, minute: 1, second: 1, videoTime: 1, sequence: 1 })
       .populate('playerId')
       .populate('teamId');
     res.json(events);

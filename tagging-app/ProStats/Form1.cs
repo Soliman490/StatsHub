@@ -1252,7 +1252,9 @@ namespace ProStats
             MatchEvent evt = listBoxEvents.Items[index] as MatchEvent;
             if (evt == null) return;
 
-            _focusedUndoEvent = evt;
+            // Toggle: double-clicking the already-focused event clears focus.
+            // Double-clicking a different event moves focus to it.
+            _focusedUndoEvent = (evt == _focusedUndoEvent) ? null : evt;
             listBoxEvents.Invalidate();
         }
 
@@ -1325,6 +1327,17 @@ namespace ProStats
             return spaceIndex >= 0 ? playerInfo.Substring(spaceIndex + 1) : playerInfo;
         }
 
+        /// <summary>Blocks any Receive (Success or Failed) immediately following
+        /// another Receive (Success or Failed). referenceEvent is the event this
+        /// new one would be recorded right after — listBoxEvents.Items[0] for
+        /// live tagging, or the focused event for historical insertion.</summary>
+        private bool IsConsecutiveReceive(string actionDescription, MatchEvent referenceEvent)
+        {
+            if (!actionDescription.StartsWith(EventActions.ReceivePrefix)) return false;
+            if (referenceEvent == null) return false;
+            return referenceEvent.Action != null && referenceEvent.Action.StartsWith(EventActions.ReceivePrefix);
+        }
+
         // Actions that grant the tagged player possession of the ball.
         private static readonly HashSet<string> PossessionGainActions = new HashSet<string>
         {
@@ -1391,11 +1404,15 @@ namespace ProStats
         /// first event that sets or clears possession, or at a half marker.
         /// Fully derived from the log itself, so Undo and resume stay correct
         /// automatically with no separate possession field to roll back.</summary>
-        private string GetCurrentPossessor()
+        /// <summary>Scans listBoxEvents.Items forward from startIndex (default 0,
+        /// i.e. "now") to derive who holds the ball at that point in the timeline.
+        /// Passing a focused event's index lets historical insertion validate
+        /// possession as of that point, instead of always using the live state.</summary>
+        private string GetCurrentPossessor(int startIndex = 0)
         {
-            foreach (var item in listBoxEvents.Items)
+            for (int i = startIndex; i < listBoxEvents.Items.Count; i++)
             {
-                MatchEvent evt = item as MatchEvent;
+                MatchEvent evt = listBoxEvents.Items[i] as MatchEvent;
                 if (evt == null) continue;
 
                 if (evt.PlayerInfo == "—") return null; // half boundary resets possession
@@ -1417,6 +1434,13 @@ namespace ProStats
 
         #region Core Event Logging Pipeline
 
+        /// <summary>True if a valid Focus exists and is still present in the
+        /// event log (a stale/removed focus falls back to live tagging).</summary>
+        private bool HasValidFocus()
+        {
+            return _focusedUndoEvent != null && listBoxEvents.Items.Contains(_focusedUndoEvent);
+        }
+
         private bool LogMatchEvent(string playerName, string actionDescription, double x = -1, double y = -1)
         {
             if (IsDuplicateEvent())
@@ -1427,18 +1451,71 @@ namespace ProStats
             lastEventTime = DateTime.Now;
             System.Media.SystemSounds.Beep.Play();
 
+            // Establish insertion context: historical (Focus set) vs. live
+            // (append at the top, as before). Every existing validation rule
+            // below is reused unchanged — only the reference points differ.
+            bool isFocusedInsertion = HasValidFocus();
+            int insertIndex;
+            MatchEvent previousBoundEvent; // lower time bound
+            MatchEvent nextBoundEvent;     // upper time bound, or null if none
+            int targetHalf;
+
+            if (isFocusedInsertion)
+            {
+                int focusedIndex = listBoxEvents.Items.IndexOf(_focusedUndoEvent);
+                previousBoundEvent = _focusedUndoEvent;
+                MatchEvent candidateNext = focusedIndex > 0 ? listBoxEvents.Items[focusedIndex - 1] as MatchEvent : null;
+                // Only treat the neighbor as an upper bound if it's in the same
+                // half — crossing a half boundary (e.g. into "Start of Second
+                // Half") means there's no later event in THIS half to bound against.
+                nextBoundEvent = (candidateNext != null && candidateNext.Half == previousBoundEvent.Half) ? candidateNext : null;
+                insertIndex = focusedIndex;
+                targetHalf = previousBoundEvent.Half;
+            }
+            else
+            {
+                previousBoundEvent = listBoxEvents.Items.Count > 0 ? listBoxEvents.Items[0] as MatchEvent : null;
+                nextBoundEvent = null;
+                insertIndex = 0;
+                targetHalf = currentHalf;
+            }
+
             TimeSpan ts = CurrentMatchTime;
 
-            if (IsPastEvent(ts))
+            if (isFocusedInsertion)
             {
+                bool tooEarly = ts <= previousBoundEvent.EventTime;
+                bool tooLate = nextBoundEvent != null && ts >= nextBoundEvent.EventTime;
+                if (tooEarly || tooLate)
+                {
+                    MessageBox.Show(
+                        "This event's time must fall strictly between the focused event and the next event in the timeline.",
+                        "Invalid Time",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                    return false; // Focus remains — analyst can correct and retry
+                }
+            }
+            else
+            {
+                if (IsPastEvent(ts))
+                {
+                    return false;
+                }
+            }
+
+            if (IsConsecutiveReceive(actionDescription, previousBoundEvent))
+            {
+                MessageBox.Show("Cannot log a Receive immediately after another Receive!", "Invalid Sequence", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
 
             string currentTeam = GetPlayerTeam(playerName);
+            int possessionScanStart = isFocusedInsertion ? insertIndex : 0;
 
             if (PossessionGatedActions.Contains(actionDescription) || actionDescription.StartsWith("Shot ("))
             {
-                string currentPossessor = GetCurrentPossessor();
+                string currentPossessor = GetCurrentPossessor(possessionScanStart);
                 if (currentPossessor != null && currentPossessor != playerName)
                 {
                     MessageBox.Show(
@@ -1451,7 +1528,7 @@ namespace ProStats
             }
             else if (PossessionDefensiveGatedActions.Contains(actionDescription))
             {
-                string currentPossessor = GetCurrentPossessor();
+                string currentPossessor = GetCurrentPossessor(possessionScanStart);
                 if (currentPossessor != null && GetPlayerTeam(currentPossessor) == currentTeam)
                 {
                     MessageBox.Show(
@@ -1463,13 +1540,32 @@ namespace ProStats
                 }
             }
 
-            if (!HandlePassReceiveSequence(playerName, actionDescription, currentTeam, ts, x, y))
+            // HandlePassReceiveSequence is a LIVE-only convenience: it mutates
+            // global "what's pending right now" state (isAwaitingReceive,
+            // lastPassPlayer) and can synthesize an auto-Receive event. Per "no
+            // retroactive replay," historical insertion validates the single
+            // event being inserted and does not run or affect this live state.
+            if (!isFocusedInsertion)
             {
-                return false;
+                if (!HandlePassReceiveSequence(playerName, actionDescription, currentTeam, ts, x, y))
+                {
+                    return false;
+                }
             }
 
-            InsertMatchEvent(playerName, actionDescription, ts, x, y);
-            UpdateReceiveAwaitingState(playerName, actionDescription, currentTeam);
+            InsertMatchEventAt(insertIndex, playerName, actionDescription, ts, x, y, targetHalf);
+
+            if (!isFocusedInsertion)
+            {
+                UpdateReceiveAwaitingState(playerName, actionDescription, currentTeam);
+            }
+            else
+            {
+                // Success clears Focus, per spec.
+                _focusedUndoEvent = null;
+                listBoxEvents.Invalidate();
+            }
+
             return true;
         }
         private bool IsDuplicateEvent()
@@ -1552,12 +1648,17 @@ namespace ProStats
             return true;
         }
 
-        private void InsertMatchEvent(string playerName, string actionDescription, TimeSpan ts, double x, double y)
+        /// <summary>Builds and durably appends/syncs a new event, inserting it
+        /// into the ListBox at the given index (0 = top/latest, matching the
+        /// existing newest-first display), using the given half for both the
+        /// event's stored Half and coordinate normalization — NOT currentHalf,
+        /// so historical insertion into an older half is correct.</summary>
+        private void InsertMatchEventAt(int index, string playerName, string actionDescription, TimeSpan ts, double x, double y, int half)
         {
             string formattedTime = $"{ts.Minutes:D2}:{ts.Seconds:D2}.{ts.Milliseconds:D3}";
             string playerNumber = playerNumbers.ContainsKey(playerName) ? playerNumbers[playerName] : "?";
 
-            var normalized = NormalizeCoordinatesForHalf(x, y);
+            var normalized = NormalizeCoordinatesForHalf(x, y, half);
 
             MatchEvent newEvent = new MatchEvent
             {
@@ -1567,7 +1668,7 @@ namespace ProStats
                 Action = actionDescription,
                 X = normalized.x,
                 Y = normalized.y,
-                Half = currentHalf
+                Half = half
             };
 
             if (playerName != "—")
@@ -1579,10 +1680,18 @@ namespace ProStats
 
             _eventLog.Append(newEvent);
             _syncManager?.NotifyEventAppended(newEvent);
-            listBoxEvents.Items.Insert(0, newEvent);
+            listBoxEvents.Items.Insert(index, newEvent);
             if (IsGoalEvent(newEvent, out string scoringTeam)) ApplyGoalDelta(scoringTeam, +1);
             UpdateEventLogEmptyState();
             UpdateEventCounter();
+        }
+
+        // Thin wrapper preserving the original live-tagging call shape (always
+        // top-of-list, always currentHalf) for callers that only ever operate
+        // live: InsertAutoReceiveEvent and (post-fix, below) half markers.
+        private void InsertMatchEvent(string playerName, string actionDescription, TimeSpan ts, double x, double y)
+        {
+            InsertMatchEventAt(0, playerName, actionDescription, ts, x, y, currentHalf);
         }
 
         private void InsertAutoReceiveEvent(string playerName, TimeSpan ts, double x, double y)
@@ -1604,6 +1713,13 @@ namespace ProStats
                 Y = -1,
                 Half = half
             };
+
+            // FIX: half markers were previously ListBox-only — never durably
+            // logged or synced, so they'd vanish on resume and never reach the
+            // backend (even though EventPayloadMapper already maps them to
+            // eventType "HalfMarker").
+            _eventLog.Append(markerEvent);
+            _syncManager?.NotifyEventAppended(markerEvent);
 
             listBoxEvents.Items.Insert(0, markerEvent);
             UpdateEventLogEmptyState();
@@ -2232,20 +2348,29 @@ namespace ProStats
             return team == "Home" ? homeSideThisHalf : Opposite(homeSideThisHalf);
         }
 
+        /// <summary>The half a new event's pre-checks should reason about: the
+        /// focused event's half during historical insertion, otherwise the live
+        /// currentHalf. Used by handlers (Foul/Hands/Offside) that need to know
+        /// which side is "own half" BEFORE calling LogMatchEvent.</summary>
+        private int GetEffectiveHalfForInsertion()
+        {
+            return HasValidFocus() ? _focusedUndoEvent.Half : currentHalf;
+        }
+
         private bool IsOwnPenaltyBox(PitchSide boxSide, string foulingTeam)
         {
             if (foulingTeam != "Home" && foulingTeam != "Away") return false;
-            return GetTeamSide(foulingTeam, currentHalf) == boxSide;
+            return GetTeamSide(foulingTeam, GetEffectiveHalfForInsertion()) == boxSide;
         }
 
-        private (double x, double y) NormalizeCoordinatesForHalf(double x, double y)
+        private (double x, double y) NormalizeCoordinatesForHalf(double x, double y, int half)
         {
             if (x == -1 || y == -1)
             {
                 return (x, y);
             }
 
-            if (currentHalf == 2)
+            if (half == 2)
             {
                 double flippedX = PitchLength - x;
                 double flippedY = PitchWidth - y;
@@ -2490,17 +2615,10 @@ namespace ProStats
         {
             if (!ValidateSelection()) return;
 
-            MatchEvent precedingEvent = listBoxEvents.Items.Count > 0 ? listBoxEvents.Items[0] as MatchEvent : null;
-            if (precedingEvent != null && precedingEvent.Action.StartsWith(EventActions.ReceivePrefix))
-            {
-                MessageBox.Show(
-                    "Two Receive events cannot be recorded consecutively.",
-                    "Invalid Sequence",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
-                return;
-            }
-
+            // The consecutive-Receive check now happens centrally inside
+            // LogMatchEvent (using the correct reference event for either live
+            // or historical/Focus insertion) — not here, so the historical path
+            // can't bypass it.
             string eventOutcome = IsShiftPressed() ? EventActions.ReceiveFailed : EventActions.ReceiveSuccess;
             LogMatchEvent(pendingPlayerName, eventOutcome, lastClickedX, lastClickedY);
 
@@ -2648,7 +2766,7 @@ namespace ProStats
             if (!ValidateSelection()) return;
 
             string offsideTeam = GetPlayerTeam(pendingPlayerName);
-            PitchSide ownSide = GetTeamSide(offsideTeam, currentHalf);
+            PitchSide ownSide = GetTeamSide(offsideTeam, GetEffectiveHalfForInsertion());
             PitchSide opponentSide = Opposite(ownSide);
 
             if (!IsInHalf(lastClickedX, opponentSide))
@@ -3551,7 +3669,13 @@ namespace ProStats
             if (resumedEvents.Count > 0)
             {
                 listBoxEvents.Items.Clear();
-                foreach (var evt in resumedEvents.OrderByDescending(e => e.LocalSeq))
+                // Newest-first display, chronological by Half/EventTime — LocalSeq
+                // only breaks ties (e.g. a half marker and an event at the exact
+                // same EventTime), it does not drive the primary order.
+                foreach (var evt in resumedEvents
+                    .OrderByDescending(e => e.Half)
+                    .ThenByDescending(e => e.EventTime)
+                    .ThenByDescending(e => e.LocalSeq))
                 {
                     listBoxEvents.Items.Add(evt);
                 }

@@ -4,6 +4,8 @@ const crypto = require('crypto');
 const router = express.Router();
 const Match = require('../models/Match');
 const Manager = require('../models/Manager');
+const Event = require('../models/Event');
+const MatchSquad = require('../models/MatchSquad');
 const { signRequest } = require('../utils/internalAuth');
 
 
@@ -359,6 +361,33 @@ router.patch('/:id', async (req, res) => {
     res.json(updated);
   } catch (error) {
     res.status(400).json({ message: error.message });
+  }
+});
+
+// DELETE /api/matches/:id — Delete match, only if it has no recorded Events.
+// Master/shared data (Team, Player, Competition, Season, Stadium, Referee,
+// Manager) is never touched. Only match-dependent data (MatchSquad) is
+// cascade-deleted alongside the match itself.
+router.delete('/:id', async (req, res) => {
+  try {
+    const match = await Match.findById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found' });
+    }
+
+    const eventCount = await Event.countDocuments({ matchId: req.params.id });
+    if (eventCount > 0) {
+      return res.status(409).json({
+        message: `Cannot delete this match because it has ${eventCount} recorded event(s). Remove the events first if you still want to delete the match.`,
+      });
+    }
+
+    await MatchSquad.deleteMany({ matchId: req.params.id });
+    await Match.findByIdAndDelete(req.params.id);
+
+    res.json({ message: 'Match deleted successfully' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
   }
 });
 

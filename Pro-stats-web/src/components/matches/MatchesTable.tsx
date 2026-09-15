@@ -10,7 +10,7 @@ interface MatchesTableProps {
   onManageSquad: (match: PopulatedMatch) => void;
 }
 
-const HEADERS = ['Date', 'Time', 'Home', { label: 'Score', align: 'center' as const }, 'Away', 'Actions'];
+const HEADERS = ['Date', 'Time', 'Home', { label: 'Score', align: 'center' as const }, 'Away', 'Status', 'Actions'];
 
 const MatchesTable: React.FC<MatchesTableProps> = ({ 
   matches, 

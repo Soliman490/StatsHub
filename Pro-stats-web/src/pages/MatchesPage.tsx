@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useMatches, useCreateMatch, useUpdateMatch } from '../hooks/api/useMatches';
+import { useMatches, useCreateMatch, useUpdateMatch, useDeleteMatch } from '../hooks/api/useMatches';
 import EditMatchModal from '../components/modals/EditMatchModal';
 import MatchFilters from '../components/matches/MatchFilters';
 import MatchesTable from '../components/matches/MatchesTable';
@@ -14,6 +14,7 @@ const MatchesPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [editingMatch, setEditingMatch] = useState<PopulatedMatch | null>(null);
   const { mutateAsync: updateMatch } = useUpdateMatch();
+  const { mutateAsync: deleteMatch } = useDeleteMatch();
   const [squadMatch, setSquadMatch] = useState<PopulatedMatch | null>(null);
 
   const competitionId = searchParams.get('competitionId') ?? '';
@@ -77,8 +78,8 @@ const MatchesPage = () => {
     setSquadMatch(match);
   };
 
-  const handleDelete = (match: PopulatedMatch) => {
-    console.log('Delete match', match._id);
+    const handleDelete = async (match: PopulatedMatch) => {
+    await deleteMatch(match._id);
   };
 
   const hasFilters = !!competitionId && !!seasonId;
