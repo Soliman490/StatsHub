@@ -1325,6 +1325,94 @@ namespace ProStats
             return spaceIndex >= 0 ? playerInfo.Substring(spaceIndex + 1) : playerInfo;
         }
 
+        // Actions that grant the tagged player possession of the ball.
+        private static readonly HashSet<string> PossessionGainActions = new HashSet<string>
+        {
+            EventActions.ReceiveSuccess,
+            EventActions.RecoverySuccess,
+            EventActions.InterceptionWon,
+            EventActions.TackleWon
+        };
+
+        // Actions that end whoever currently has possession (possession becomes
+        // "nobody"), regardless of which player/team is tagged on the event.
+        private static readonly HashSet<string> PossessionLoseActions = new HashSet<string>
+        {
+            EventActions.PassSuccess, EventActions.PassFailed,
+            EventActions.LongPassSuccess, EventActions.LongPassFailed,
+            EventActions.CrossSuccess, EventActions.CrossFailed,
+            EventActions.ThrowInSuccess, EventActions.ThrowInFailed,
+            EventActions.DribbleFailed,
+            EventActions.Clearance,
+            EventActions.Offside,
+            EventActions.FoulCommitted, EventActions.FoulWon,
+            EventActions.Handball,
+            EventActions.SideLine,
+            EventActions.BallLost,
+            EventActions.TackleClear,
+            EventActions.InterceptionClear,
+            EventActions.PenaltyGoal, EventActions.PenaltySaved, EventActions.PenaltyMissed,
+            EventActions.OwnGoal
+        };
+
+        // Actions that require the tagged player to currently hold possession
+        // (or nobody currently does) — blocked otherwise in LogMatchEvent.
+        // Pure defensive/contest actions (Tackle*, Interception*, Aerial*,
+        // Blocked Shot) and stoppage events tagged for either side (Offside,
+        // Foul, Handball) are deliberately NOT included here, since the tagged
+        // player in those cases is not necessarily the ball holder.
+        private static readonly HashSet<string> PossessionGatedActions = new HashSet<string>
+        {
+            EventActions.PassSuccess, EventActions.PassFailed,
+            EventActions.LongPassSuccess, EventActions.LongPassFailed,
+            EventActions.CrossSuccess, EventActions.CrossFailed,
+            EventActions.ThrowInSuccess, EventActions.ThrowInFailed,
+            EventActions.DribbleSuccess, EventActions.DribbleFailed,
+            EventActions.Clearance,
+            EventActions.BallLost,
+            EventActions.SideLine,
+            EventActions.ReceiveSuccess, EventActions.ReceiveFailed,
+            EventActions.RecoverySuccess, EventActions.RecoveryFailed
+        };
+
+        // Defensive contest actions: gated by TEAM, not by exact player identity —
+        // any opposing-team player may attempt these against the current
+        // possessor, but the possessor's own team may not. Checked separately
+        // from PossessionGatedActions, which requires an exact player match.
+        private static readonly HashSet<string> PossessionDefensiveGatedActions = new HashSet<string>
+        {
+            EventActions.TackleWon, EventActions.TackleClear, EventActions.TackleFailed,
+            EventActions.InterceptionWon, EventActions.InterceptionClear
+        };
+
+        /// <summary>Derives who currently has possession (or null if nobody
+        /// does) by scanning listBoxEvents.Items — the live, current-order
+        /// event list — from the most recent event backward, stopping at the
+        /// first event that sets or clears possession, or at a half marker.
+        /// Fully derived from the log itself, so Undo and resume stay correct
+        /// automatically with no separate possession field to roll back.</summary>
+        private string GetCurrentPossessor()
+        {
+            foreach (var item in listBoxEvents.Items)
+            {
+                MatchEvent evt = item as MatchEvent;
+                if (evt == null) continue;
+
+                if (evt.PlayerInfo == "—") return null; // half boundary resets possession
+
+                if (PossessionGainActions.Contains(evt.Action))
+                    return ExtractPlayerName(evt.PlayerInfo);
+
+                if (PossessionLoseActions.Contains(evt.Action) || evt.Action.StartsWith("Shot ("))
+                    return null;
+
+                // Neutral action (Tackle Failed, Aerial, Dribble Success, cards,
+                // substitutions, etc.) — doesn't change the possessor, keep
+                // scanning further back.
+            }
+            return null;
+        }
+
         #endregion
 
         #region Core Event Logging Pipeline
@@ -1347,6 +1435,33 @@ namespace ProStats
             }
 
             string currentTeam = GetPlayerTeam(playerName);
+
+            if (PossessionGatedActions.Contains(actionDescription) || actionDescription.StartsWith("Shot ("))
+            {
+                string currentPossessor = GetCurrentPossessor();
+                if (currentPossessor != null && currentPossessor != playerName)
+                {
+                    MessageBox.Show(
+                        $"{currentPossessor} currently has possession — only they can record this event.",
+                        "Invalid Sequence",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                    return false;
+                }
+            }
+            else if (PossessionDefensiveGatedActions.Contains(actionDescription))
+            {
+                string currentPossessor = GetCurrentPossessor();
+                if (currentPossessor != null && GetPlayerTeam(currentPossessor) == currentTeam)
+                {
+                    MessageBox.Show(
+                        "This defensive event cannot be recorded against your own team's possession.",
+                        "Invalid Sequence",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                    return false;
+                }
+            }
 
             if (!HandlePassReceiveSequence(playerName, actionDescription, currentTeam, ts, x, y))
             {
